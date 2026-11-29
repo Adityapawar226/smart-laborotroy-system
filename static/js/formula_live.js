@@ -489,6 +489,7 @@ document.addEventListener("DOMContentLoaded", function () {
         )
     });
 });
+
 document.addEventListener("DOMContentLoaded", function () {
 
     const differentialCodes = [
@@ -507,11 +508,21 @@ document.addEventListener("DOMContentLoaded", function () {
         )
     );
 
+    // Skip Differential WBC validation for unrelated tests
+    if (differentialInputs.length === 0) {
+        console.info(
+            "Differential WBC validation skipped: Not a Differential WBC test."
+        );
+        return;
+    }
+
+    // Ensure all five required parameters exist
     if (differentialInputs.length !== 5) {
         console.warn(
             "Differential WBC validation: Expected 5 inputs, found",
             differentialInputs.length
         );
+        return;
     }
 
     function getValue(input) {
@@ -526,16 +537,22 @@ document.addEventListener("DOMContentLoaded", function () {
         );
     }
 
-    // Prevent the total from exceeding 100%
+    // Prevent total from exceeding 100%
     differentialInputs.forEach(input => {
 
         input.addEventListener("input", function () {
 
             const otherTotal = differentialInputs
                 .filter(other => other !== input)
-                .reduce((total, other) => total + getValue(other), 0);
+                .reduce(
+                    (total, other) => total + getValue(other),
+                    0
+                );
 
-            const maximumAllowed = Math.max(0, 100 - otherTotal);
+            const maximumAllowed = Math.max(
+                0,
+                100 - otherTotal
+            );
 
             const currentValue = parseFloat(input.value);
 
@@ -555,7 +572,9 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 
     // Validate exact 100% when saving
-    const resultForm = document.querySelector("form[method='POST']");
+    const resultForm = document.querySelector(
+        "form[method='POST']"
+    );
 
     if (resultForm) {
 

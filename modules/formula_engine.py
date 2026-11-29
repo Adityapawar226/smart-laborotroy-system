@@ -229,7 +229,20 @@ def calculate_formula(formula_expression, parameter_values):
 
     # Support the division symbol.
     expression = expression.replace("÷", "/")
+     # --------------------------------------------------------
+    # STEP 3A: NORMALIZE BRACKETED PARAMETER REFERENCES
+    # --------------------------------------------------------
+    # Example:
+    # [Total Cholesterol] -> TOTAL_CHOLESTEROL
+    # [HDL Cholesterol]   -> HDL_CHOLESTEROL
+    # [RBC Count]         -> RBC_COUNT
+    expression = re.sub(
+        r"\[([^\]]+)\]",
+        lambda match: normalize_parameter_name(match.group(1)),
+        expression
+    )
 
+    print("[FORMULA DEBUG] Normalized expression:", expression)
     # Replace parameter names with their numeric values.
     #
     # Longer names are processed first to reduce the chance

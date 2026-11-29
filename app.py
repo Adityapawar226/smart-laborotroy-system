@@ -4072,7 +4072,10 @@ def view_report(patient_id):
                             or parameter.get("reference_range")
                             or ""
                         )
-
+                        # Preserve detailed reference text from configured reference ranges
+                        parameter["reference_text"] = (
+                          parameter.get("reference_text") or ""
+)
                         parameter["entry_mode"] = saved.get(
                             "entry_mode"
                         )
@@ -4397,13 +4400,22 @@ def edit_report(patient_id):
 
     lab_id = session["lab_id"]
 
-    db = get_db()
-    cursor = db.cursor()
+    db = None
+    cursor = None
 
     try:
+
+        # =========================================
+        # DATABASE CONNECTION
+        # =========================================
+
+        db = get_db()
+        cursor = db.cursor()
+
         # =========================================
         # LOAD PATIENT
         # =========================================
+
         patient = load_patient(
             cursor,
             patient_id,
@@ -4417,6 +4429,7 @@ def edit_report(patient_id):
         # =========================================
         # LOAD ACTIVE SIGNATORIES
         # =========================================
+
         cursor.execute(
             """
             SELECT
@@ -4437,9 +4450,11 @@ def edit_report(patient_id):
         # =========================================
         # POST: UPDATE REPORT
         # =========================================
+
         if request.method == "POST":
 
             try:
+
                 primary_signatory_id = request.form.get(
                     "primary_signatory_id"
                 )
@@ -4448,14 +4463,20 @@ def edit_report(patient_id):
                     "secondary_signatory_id"
                 )
 
-                # Remove old results.
+                # ---------------------------------
+                # DELETE OLD RESULTS
+                # ---------------------------------
+
                 delete_old_results(
                     cursor,
                     patient_id,
                     lab_id
                 )
 
-                # Save selected signatories.
+                # ---------------------------------
+                # SAVE SIGNATORIES
+                # ---------------------------------
+
                 save_signatories(
                     cursor,
                     patient_id,
@@ -4464,7 +4485,10 @@ def edit_report(patient_id):
                     secondary_signatory_id
                 )
 
-                # Save manual parameter results.
+                # ---------------------------------
+                # SAVE MANUAL RESULTS
+                # ---------------------------------
+
                 parameter_values = save_manual_results(
                     cursor,
                     patient_id,
@@ -4475,7 +4499,10 @@ def edit_report(patient_id):
                 if parameter_values is None:
                     parameter_values = {}
 
-                # Calculate and save formula results.
+                # ---------------------------------
+                # CALCULATE AND SAVE FORMULA RESULTS
+                # ---------------------------------
+
                 save_formula_results(
                     cursor,
                     patient_id,
@@ -4483,7 +4510,10 @@ def edit_report(patient_id):
                     parameter_values
                 )
 
-                # Save dictionary/dropdown results.
+                # ---------------------------------
+                # SAVE DICTIONARY RESULTS
+                # ---------------------------------
+
                 save_dictionary_results(
                     cursor,
                     patient_id,
@@ -4491,7 +4521,10 @@ def edit_report(patient_id):
                     request.form
                 )
 
-                # Update report generated date.
+                # ---------------------------------
+                # UPDATE REPORT GENERATED DATE
+                # ---------------------------------
+
                 cursor.execute(
                     """
                     UPDATE patients
@@ -4502,7 +4535,18 @@ def edit_report(patient_id):
                     (patient_id, lab_id)
                 )
 
+                # ---------------------------------
+                # COMMIT TRANSACTION
+                # ---------------------------------
+
                 db.commit()
+
+                app.logger.info(
+                    "Report updated successfully | "
+                    "Patient ID: %s | Lab ID: %s",
+                    patient_id,
+                    lab_id
+                )
 
                 flash(
                     "Report updated successfully.",
@@ -4517,7 +4561,25 @@ def edit_report(patient_id):
                 )
 
             except Exception:
-                db.rollback()
+
+                app.logger.exception(
+                    "Report update transaction failed | "
+                    "Patient ID: %s | Lab ID: %s",
+                    patient_id,
+                    lab_id
+                )
+
+                # Rollback safely.
+                try:
+                    db.rollback()
+
+                except Exception:
+                    app.logger.exception(
+                        "Database rollback failed. "
+                        "Connection may already be disconnected."
+                    )
+
+                # Pass the original exception to the outer handler.
                 raise
 
         # =========================================
@@ -4544,7 +4606,7 @@ def edit_report(patient_id):
             lab_id
         )
 
-        # Merge saved results into the report structure.
+        # Merge saved results.
         report_structure = merge_results(
             report_structure,
             saved_results,
@@ -4559,6 +4621,7 @@ def edit_report(patient_id):
         # =========================================
         # RENDER EDIT REPORT
         # =========================================
+
         return render_template(
             "edit_report.html",
             patient=patient,
@@ -4567,19 +4630,68 @@ def edit_report(patient_id):
             signatories=signatories
         )
 
-    except Exception as e:
-        db.rollback()
+    # =========================================
+    # GLOBAL ERROR HANDLER
+    # =========================================
 
-        print("=" * 60)
-        print("[ERROR] edit_report()")
-        print(str(e))
-        print("=" * 60)
+    except Exception:
 
-        raise
+        app.logger.exception(
+            "Error in edit_report() | "
+            "Patient ID: %s | Lab ID: %s",
+            patient_id,
+            lab_id
+        )
+
+        # Attempt rollback without hiding original error.
+        if db is not None:
+
+            try:
+                db.rollback()
+
+            except Exception:
+                app.logger.exception(
+                    "Final rollback failed. "
+                    "Database connection is unavailable."
+                )
+
+        flash(
+            "Unable to process the report. "
+            "Please try again.",
+            "danger"
+        )
+
+        return redirect(
+            url_for(
+                "reports_management"
+            )
+        )
+
+    # =========================================
+    # CLEANUP
+    # =========================================
 
     finally:
-        cursor.close()
-        db.close()
+
+        if cursor is not None:
+
+            try:
+                cursor.close()
+
+            except Exception:
+                app.logger.exception(
+                    "Error closing edit_report cursor."
+                )
+
+        if db is not None:
+
+            try:
+                db.close()
+
+            except Exception:
+                app.logger.exception(
+                    "Error returning database connection to pool."
+                )
 @app.route("/delete-report/<patient_id>", methods=["POST"])
 @login_required
 @role_required("Developer", "Admin")
@@ -4871,20 +4983,28 @@ def analytics():
         db.close()
     
 
+# ==========================================================
+# BILLING ROUTE
+# ==========================================================
+
 @app.route("/billing")
 @login_required
 @role_required("Developer", "Admin", "Technician")
 def billing():
 
-    lab_id = session.get("lab_id")
-
-    if not lab_id:
-        abort(403)
-
-    db = get_db()
-    cursor = db.cursor()
+    db = None
+    cursor = None
 
     try:
+
+        lab_id = session.get("lab_id")
+
+        if not lab_id:
+            abort(403)
+
+        db = get_db()
+
+        cursor = db.cursor(dictionary=True)
 
         # ==========================================
         # FETCH BILLING RECORDS
@@ -4892,26 +5012,31 @@ def billing():
 
         cursor.execute("""
             SELECT
+                p.id AS payment_id,
                 p.receipt_no AS receipt_no,
                 pa.patient_id AS patient_id,
                 pa.name AS name,
                 p.total_amount AS total_amount,
+                p.paid_amount AS paid_amount,
+                p.remaining_amount AS remaining_amount,
                 p.payment_mode AS payment_mode,
                 p.payment_status AS payment_status,
                 p.payment_date AS payment_date
 
             FROM payments p
 
-            JOIN patients pa
+            INNER JOIN patients pa
                 ON p.patient_id = pa.patient_id
                 AND p.lab_id = pa.lab_id
 
             WHERE p.lab_id = %s
 
             ORDER BY p.id DESC
+
         """, (lab_id,))
 
         bills = cursor.fetchall()
+
 
         # ==========================================
         # FETCH LAB SETTINGS
@@ -4931,9 +5056,11 @@ def billing():
             WHERE lab_id = %s
 
             LIMIT 1
+
         """, (lab_id,))
 
         lab_settings = cursor.fetchone()
+
 
         # ==========================================
         # RENDER BILLING PAGE
@@ -4945,19 +5072,30 @@ def billing():
             lab_settings=lab_settings
         )
 
+
     except Exception:
 
         app.logger.exception(
-            "Billing route failed | lab_id=%s",
-            lab_id
+            "Billing route failed | Lab ID=%s",
+            session.get("lab_id")
         )
 
         raise
 
+
     finally:
 
-        cursor.close()
-        db.close()
+        if cursor:
+            cursor.close()
+
+        if db:
+            db.close()
+
+
+
+# ==========================================================
+# VIEW BILL ROUTE
+# ==========================================================
 
 @app.route("/view-bill/<patient_id>", methods=["GET"])
 @login_required
@@ -4968,113 +5106,273 @@ def view_bill(patient_id):
     cursor = None
 
     try:
+
+        # ==========================================
+        # GET LAB ID
+        # ==========================================
+
         lab_id = session.get("lab_id")
 
         if not lab_id:
             abort(403)
 
+        # ==========================================
+        # DATABASE CONNECTION
+        # ==========================================
+
         db = get_db()
         cursor = db.cursor()
 
         # ==========================================
-        # FETCH SPECIFIC BILL
+        # HELPER: HANDLE DICTIONARY AND TUPLE ROWS
         # ==========================================
+
+        def row_to_dict(cursor, row):
+
+            if row is None:
+                return None
+
+            # Already a dictionary: return its values intact
+            if isinstance(row, dict):
+                return row
+
+            # Tuple row: convert using column names
+            columns = [
+                column[0] for column in cursor.description
+            ]
+
+            return dict(zip(columns, row))
+
+        # ==========================================
+        # FETCH LATEST BILL
+        # ==========================================
+
         cursor.execute("""
+
             SELECT
+
                 p.id AS payment_id,
                 p.receipt_no,
+
                 pa.patient_id,
                 pa.name,
                 pa.age,
                 pa.gender,
                 pa.doctor_name,
+
                 p.total_amount,
                 p.paid_amount,
                 p.remaining_amount,
+
                 p.payment_mode,
                 p.payment_status,
                 p.payment_date
+
             FROM payments p
-            JOIN patients pa
+
+            INNER JOIN patients pa
+
                 ON p.patient_id = pa.patient_id
-               AND p.lab_id = pa.lab_id
+                AND p.lab_id = pa.lab_id
+
             WHERE pa.patient_id = %s
               AND pa.lab_id = %s
-            ORDER BY p.id DESC
-            LIMIT 1
-        """, (
-            patient_id,
-            lab_id
-        ))
 
-        bill = cursor.fetchone()
+            ORDER BY p.id DESC
+
+            LIMIT 1
+
+        """, (patient_id, lab_id))
+
+        bill_row = cursor.fetchone()
+
+        bill = row_to_dict(cursor, bill_row)
+
+        # ==========================================
+        # CHECK BILL
+        # ==========================================
 
         if not bill:
-            flash("Bill not found for this patient.", "danger")
+
+            flash(
+                "Bill not found for this patient.",
+                "danger"
+            )
+
             return redirect(url_for("billing"))
 
         # ==========================================
-        # FETCH TEST DETAILS
+        # CONVERT PAYMENT DATE
         # ==========================================
+
+        from datetime import datetime, date
+
+        payment_date = bill.get("payment_date")
+
+        if isinstance(payment_date, str):
+
+            parsed_date = None
+
+            try:
+                parsed_date = datetime.fromisoformat(payment_date)
+            except ValueError:
+
+                for date_format in (
+                    "%Y-%m-%d %H:%M:%S",
+                    "%Y-%m-%d",
+                    "%d-%m-%Y",
+                    "%d/%m/%Y"
+                ):
+
+                    try:
+                        parsed_date = datetime.strptime(
+                            payment_date,
+                            date_format
+                        )
+                        break
+
+                    except ValueError:
+                        continue
+
+            bill["payment_date"] = parsed_date
+
+        elif isinstance(payment_date, date) and not isinstance(
+            payment_date, datetime
+        ):
+
+            bill["payment_date"] = datetime.combine(
+                payment_date,
+                datetime.min.time()
+            )
+
+        # ==========================================
+        # FETCH TEST DETAILS WITH INDIVIDUAL PRICE
+        # ==========================================
+
         cursor.execute("""
+
             SELECT
-                t.test_name,
-                pt.amount
+
+                t.test_name AS test_name,
+                pt.amount AS test_price
+
             FROM patient_tests pt
-            JOIN tests t
+
+            INNER JOIN tests t
+
                 ON pt.test_id = t.id
-               AND pt.lab_id = t.lab_id
+
             WHERE pt.patient_id = %s
               AND pt.lab_id = %s
-        """, (
-            patient_id,
-            lab_id
-        ))
 
-        tests = cursor.fetchall()
+            ORDER BY pt.id ASC
+
+        """, (patient_id, lab_id))
+
+        test_rows = cursor.fetchall()
+
+        tests = [
+            row_to_dict(cursor, row)
+            for row in test_rows
+        ]
 
         # ==========================================
         # FETCH LAB SETTINGS
         # ==========================================
+
         cursor.execute("""
+
             SELECT
+
                 lab_name,
                 logo,
                 signature,
                 stamp,
                 report_header,
                 report_footer
+
             FROM lab_settings
+
             WHERE lab_id = %s
+
             LIMIT 1
+
         """, (lab_id,))
 
-        lab_settings = cursor.fetchone()
+        lab_settings_row = cursor.fetchone()
+
+        lab_settings = row_to_dict(
+            cursor,
+            lab_settings_row
+        )
 
         # ==========================================
-        # RENDER PARTICULAR BILL
+        # CALCULATE TOTAL TEST PRICE
         # ==========================================
+
+        test_total = sum(
+
+            float(test.get("test_price") or 0)
+
+            for test in tests
+
+        )
+
+        # ==========================================
+        # LOG BILL INFORMATION
+        # ==========================================
+
+        app.logger.info(
+
+            "Bill generated | Patient ID=%s | "
+            "Lab ID=%s | Tests=%s | Test Total=%.2f",
+
+            patient_id,
+            lab_id,
+            len(tests),
+            test_total
+
+        )
+
+        # ==========================================
+        # RENDER BILL RECEIPT
+        # ==========================================
+
         return render_template(
+
             "view_bill.html",
+
             bill=bill,
+
             tests=tests,
+
+            test_total=test_total,
+
             lab_settings=lab_settings
+
         )
 
     except Exception:
+
         app.logger.exception(
+
             "View Bill Error | Patient ID=%s | Lab ID=%s",
+
             patient_id,
             session.get("lab_id")
+
         )
+
         raise
 
     finally:
+
         if cursor:
             cursor.close()
 
         if db:
             db.close()
+
 @app.route("/patient-search")
 @login_required
 @role_required("Developer", "Admin", "Technician")

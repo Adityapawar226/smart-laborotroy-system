@@ -50,6 +50,7 @@
 
     {% block extra_css %}{% endblock %}
 
+
     <!-- Restore saved sidebar state -->
     <script>
         try {
@@ -61,8 +62,10 @@
         }
     </script>
 
-    <!-- Topbar layout CSS -->
+
+    <!-- Topbar and Sidebar Tooltip CSS -->
     <style>
+
         .topbar {
             position: relative;
             z-index: 1000;
@@ -95,7 +98,110 @@
             margin: 0;
         }
 
+
+        /* =====================================
+           COLLAPSED SIDEBAR TOOLTIPS
+        ===================================== */
+
+       /* =====================================
+   DIAGNORA SIDEBAR TOOLTIP
+===================================== */
+
+.sidebar-tooltip {
+    position: fixed;
+
+    background: #071f55;
+    color: #ffffff;
+
+    padding: 9px 14px;
+    border-radius: 7px;
+
+    font-size: 13px;
+    font-weight: 600;
+
+    white-space: nowrap;
+
+    z-index: 999999;
+
+    pointer-events: none;
+
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.25);
+
+    opacity: 0;
+    visibility: hidden;
+
+    transform: translateX(-5px);
+
+    transition:
+        opacity 0.15s ease,
+        transform 0.15s ease,
+        visibility 0.15s ease;
+}
+
+.sidebar-tooltip.show {
+    opacity: 1;
+    visibility: visible;
+
+    transform: translateX(0);
+}
+
+        .sidebar.collapsed .menu a[data-tooltip]::after {
+
+            content: attr(data-tooltip);
+
+            position: absolute;
+
+            top: 50%;
+            left: calc(100% + 12px);
+
+            transform: translateY(-50%) translateX(-4px);
+
+            z-index: 2000;
+
+            padding: 9px 13px;
+
+            border-radius: 7px;
+
+            background: #071f55;
+            color: #ffffff;
+
+            font-size: 13px;
+            font-weight: 600;
+
+            line-height: 1.3;
+
+            white-space: nowrap;
+
+            box-shadow: 0 5px 16px rgba(0, 0, 0, 0.22);
+
+            opacity: 0;
+            visibility: hidden;
+
+            pointer-events: none;
+
+            transition:
+                opacity 0.15s ease,
+                transform 0.15s ease,
+                visibility 0.15s ease;
+        }
+
+
+        /* Show tooltip only when collapsed */
+
+        .sidebar.collapsed .menu a[data-tooltip]:hover::after,
+        .sidebar.collapsed .menu a[data-tooltip]:focus-visible::after {
+
+            opacity: 1;
+            visibility: visible;
+
+            transform: translateY(-50%) translateX(0);
+        }
+
+
+        /* Mobile Topbar */
+
         @media (max-width: 600px) {
+
             .topbar .right {
                 gap: 8px;
             }
@@ -111,16 +217,23 @@
                 text-overflow: ellipsis;
                 white-space: nowrap;
             }
+
         }
+
     </style>
 
 </head>
 
+
 <body data-user-role="{{ session.get('role', '') | e }}">
 
-    <!-- ================= SIDEBAR ================= -->
+
+    <!-- =====================================
+         SIDEBAR
+    ===================================== -->
 
     <div class="sidebar" id="sidebar">
+
 
         <div class="logo-section">
 
@@ -137,21 +250,27 @@
 
             {% endif %}
 
+
             <div>
+
                 <h4>
                     {{ lab_settings.lab_name if lab_settings else "SMART LAB" }}
                 </h4>
 
                 <span>Management System</span>
+
             </div>
 
         </div>
+
 
         <!-- Sidebar menu changes according to role -->
 
         <ul class="menu">
 
+
             {% if session.get("role") == "Developer" %}
+
 
                 <!-- DEVELOPER MENU -->
 
@@ -162,12 +281,14 @@
                     </a>
                 </li>
 
+
                 <li>
                     <a href="{{ url_for('test_builder.department_list') }}">
                         <i class="fas fa-vials"></i>
                         <span>Test Management</span>
                     </a>
                 </li>
+
 
                 <li>
                     <a href="{{ url_for('logout') }}">
@@ -176,9 +297,12 @@
                     </a>
                 </li>
 
+
             {% else %}
 
+
                 <!-- LABORATORY MENU -->
+
 
                 <li>
                     <a href="{{ url_for('dashboard') }}">
@@ -187,12 +311,14 @@
                     </a>
                 </li>
 
+
                 <li>
                     <a href="{{ url_for('patient_registration') }}">
                         <i class="bi bi-person-plus-fill"></i>
                         <span>Patient Registration</span>
                     </a>
                 </li>
+
 
                 <li>
                     <a href="{{ url_for('patient_search') }}">
@@ -201,12 +327,14 @@
                     </a>
                 </li>
 
+
                 <li>
                     <a href="{{ url_for('billing') }}">
                         <i class="bi bi-receipt"></i>
                         <span>Billing</span>
                     </a>
                 </li>
+
 
                 <li>
                     <a href="{{ url_for('payment_entries') }}">
@@ -215,6 +343,7 @@
                     </a>
                 </li>
 
+
                 <li>
                     <a href="{{ url_for('test_builder.department_list') }}">
                         <i class="bi bi-clipboard2-pulse"></i>
@@ -222,27 +351,37 @@
                     </a>
                 </li>
 
-                {% if session.get("role") == "Admin" %}
-
-    <!-- Analytics -->
-    <li>
-        <a href="{{ url_for('analytics') }}">
-            <i class="bi bi-graph-up"></i>
-            <span>Analytics</span>
-        </a>
-    </li>
-
-    <!-- Expenses -->
-    <li>
-        <a href="{{ url_for('expenses') }}">
-            <i class="fas fa-wallet"></i>
-            <span>Expenses</span>
-        </a>
-    </li>
-
-{% endif %}
 
                 {% if session.get("role") == "Admin" %}
+
+
+                    <!-- Analytics -->
+
+                    <li>
+                        <a href="{{ url_for('analytics') }}">
+                            <i class="bi bi-graph-up"></i>
+                            <span>Analytics</span>
+                        </a>
+                    </li>
+
+
+                    <!-- Expenses -->
+
+                    <li>
+                        <a href="{{ url_for('expenses') }}">
+                            <i class="fas fa-wallet"></i>
+                            <span>Expenses</span>
+                        </a>
+                    </li>
+
+
+                {% endif %}
+
+
+                {% if session.get("role") == "Admin" %}
+
+
+                    <!-- Settings -->
 
                     <li>
                         <a href="{{ url_for('settings') }}">
@@ -251,6 +390,9 @@
                         </a>
                     </li>
 
+
+                    <!-- User Management -->
+
                     <li>
                         <a href="{{ url_for('user_management') }}">
                             <i class="fas fa-users-cog"></i>
@@ -258,9 +400,14 @@
                         </a>
                     </li>
 
+
                 {% endif %}
 
+
                 {% if session.get("role") in ["Admin", "Technician"] %}
+
+
+                    <!-- Analyzer Management -->
 
                     <li>
                         <a href="{{ url_for('analyzer_management.dashboard') }}">
@@ -269,7 +416,11 @@
                         </a>
                     </li>
 
+
                 {% endif %}
+
+
+                <!-- Logout -->
 
                 <li>
                     <a href="{{ url_for('logout') }}">
@@ -278,26 +429,36 @@
                     </a>
                 </li>
 
+
             {% endif %}
+
 
         </ul>
 
     </div>
 
 
-    <!-- ================= MAIN CONTENT ================= -->
+
+    <!-- =====================================
+         MAIN CONTENT
+    ===================================== -->
 
     <div class="main-content" id="mainContent">
 
-        <!-- ================= TOPBAR ================= -->
+
+        <!-- =====================================
+             TOPBAR
+        ===================================== -->
 
         <div class="topbar">
 
-            <!-- LEFT: Sidebar button and laboratory name -->
+
+            <!-- LEFT SECTION -->
 
             <div class="left">
 
-                <!-- SIDEBAR OPEN / CLOSE BUTTON -->
+
+                <!-- Sidebar Toggle Button -->
 
                 <button
                     type="button"
@@ -319,28 +480,39 @@
 
                 </button>
 
+
+                <!-- Laboratory Name -->
+
                 <h3 class="lab-title">
+
 
                     {% if session.get("role") == "Developer" %}
 
                         <i class="bi bi-buildings"></i>
                         System Administrator
 
+
                     {% else %}
 
                         <i class="bi bi-hospital"></i>
                         {{ session.get("lab_name", "SMART LAB") }}
 
+
                     {% endif %}
+
 
                 </h3>
 
             </div>
 
 
-            <!-- RIGHT: User menu only; notification UI and polling removed -->
+
+            <!-- RIGHT SECTION: USER MENU -->
+
             <div class="right">
+
                 <div class="user-menu">
+
                     <button
                         type="button"
                         class="user-btn"
@@ -348,37 +520,62 @@
                         aria-label="Open user menu"
                         aria-controls="userDropdown"
                         aria-expanded="false">
+
                         <i class="bi bi-person-circle" aria-hidden="true"></i>
+
                         <span class="user-details">
+
                             <span class="user-name">
                                 {{ session.get("username") or session.get("user_name") or session.get("full_name") or "User" }}
                             </span>
+
                             <span class="user-role">
                                 {{ session.get("role", "") }}
                             </span>
+
                         </span>
+
                         <i class="bi bi-chevron-down" aria-hidden="true"></i>
+
                     </button>
 
+
+
+                    <!-- User Dropdown -->
+
                     <div class="user-dropdown" id="userDropdown">
+
+
                         {% if session.get("role") == "Admin" %}
+
                             <a href="{{ url_for('settings') }}">
                                 <i class="bi bi-gear" aria-hidden="true"></i>
                                 <span>Settings</span>
                             </a>
+
                         {% endif %}
+
+
                         <a href="{{ url_for('logout') }}">
                             <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
                             <span>Logout</span>
                         </a>
+
+
                     </div>
+
                 </div>
+
             </div>
+
 
         </div>
 
 
-        <!-- ================= PAGE CONTENT ================= -->
+
+        <!-- =====================================
+             PAGE CONTENT
+        ===================================== -->
 
         <div class="page-content">
 
@@ -387,82 +584,143 @@
 
         </div>
 
+
     </div>
 
 
-    <!-- ================= SCRIPTS ================= -->
+
+    <!-- =====================================
+         SCRIPTS
+    ===================================== -->
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 
 
-    <!-- Sidebar toggle and user menu -->
+
+    <!-- =====================================
+         SIDEBAR TOGGLE AND USER MENU
+    ===================================== -->
 
     <script>
+
         document.addEventListener("DOMContentLoaded", function () {
 
+
             const toggleBtn = document.getElementById("menu-toggle");
+
             const sidebar = document.getElementById("sidebar");
+
             const mainContent = document.getElementById("mainContent");
+
             const userMenuBtn = document.getElementById("userMenuBtn");
+
             const userDropdown = document.getElementById("userDropdown");
 
-            function applySidebarState(collapsed) {
+            /* =====================================
+   DIAGNORA SIDEBAR TOOLTIP SYSTEM
+===================================== */
 
-                if (!sidebar || !mainContent) {
-                    return;
-                }
+const tooltip = document.createElement("div");
 
-                sidebar.classList.toggle("collapsed", collapsed);
-                mainContent.classList.toggle("expanded", collapsed);
+tooltip.className = "sidebar-tooltip";
 
-                document.documentElement.classList.toggle(
-                    "sidebar-collapsed",
-                    collapsed
-                );
-
-                if (toggleBtn) {
-                    toggleBtn.setAttribute(
-                        "aria-expanded",
-                        String(!collapsed)
-                    );
-                }
-            }
-
-            // Restore the previously saved state.
-
-            let savedSidebarState = "expanded";
-
-            try {
-                savedSidebarState =
-                    localStorage.getItem("sidebar") || "expanded";
-            } catch (error) {
-                console.warn("Unable to read sidebar state:", error);
-            }
-
-            applySidebarState(savedSidebarState === "collapsed");
+document.body.appendChild(tooltip);
 
 
-            // Sidebar open / close.
+function showSidebarTooltip(link) {
 
-            if (toggleBtn) {
+    // Show tooltips only when sidebar is collapsed
+    if (!sidebar || !sidebar.classList.contains("collapsed")) {
+        return;
+    }
 
-                toggleBtn.addEventListener("click", function (event) {
+    const label = link.querySelector("span");
 
-                    event.preventDefault();
-                    event.stopPropagation();
+    if (!label) {
+        return;
+    }
 
-                    const willCollapse =
-                        !sidebar.classList.contains("collapsed");
+    tooltip.textContent = label.textContent.trim();
 
-                    applySidebarState(willCollapse);
+    const rect = link.getBoundingClientRect();
 
-                    try {
-                        localStorage.setItem(
-                            "sidebar",
-                            willCollapse ? "collapsed" : "expanded"
+    tooltip.style.left = (rect.right + 12) + "px";
+
+    tooltip.style.top =
+        (rect.top + rect.height / 2 - tooltip.offsetHeight / 2) + "px";
+
+    tooltip.classList.add("show");
+}
+
+
+function hideSidebarTooltip() {
+
+    tooltip.classList.remove("show");
+
+}
+
+
+if (sidebar) {
+
+    sidebar.querySelectorAll(".menu a").forEach(function(link) {
+
+        link.addEventListener("mouseenter", function() {
+
+            showSidebarTooltip(link);
+
+        });
+
+        link.addEventListener("mouseleave", function() {
+
+            hideSidebarTooltip();
+
+        });
+
+        link.addEventListener("focus", function() {
+
+            showSidebarTooltip(link);
+
+        });
+
+        link.addEventListener("blur", function() {
+
+            hideSidebarTooltip();
+
+        });
+
+    });
+
+}
+
+
+// Hide tooltip when sidebar expands
+if (toggleBtn) {
+
+    toggleBtn.addEventListener("click", function() {
+
+        hideSidebarTooltip();
+
+    });
+
+}
+
+            /* =====================================
+               AUTOMATIC SIDEBAR TOOLTIP GENERATION
+            ===================================== */
+
+            if (sidebar) {
+
+                sidebar.querySelectorAll(".menu a").forEach(function (link) {
+
+                    const label = link.querySelector("span");
+
+                    if (label) {
+
+                        link.setAttribute(
+                            "data-tooltip",
+                            label.textContent.trim()
                         );
-                    } catch (error) {
-                        console.warn("Unable to save sidebar state:", error);
+
                     }
 
                 });
@@ -470,54 +728,180 @@
             }
 
 
-            // User dropdown.
+
+            /* =====================================
+               APPLY SIDEBAR STATE
+            ===================================== */
+
+            function applySidebarState(collapsed) {
+
+
+                if (!sidebar || !mainContent) {
+                    return;
+                }
+
+
+                sidebar.classList.toggle("collapsed", collapsed);
+
+                mainContent.classList.toggle("expanded", collapsed);
+
+
+                document.documentElement.classList.toggle(
+                    "sidebar-collapsed",
+                    collapsed
+                );
+
+
+                if (toggleBtn) {
+
+                    toggleBtn.setAttribute(
+                        "aria-expanded",
+                        String(!collapsed)
+                    );
+
+                }
+
+            }
+
+
+
+            /* =====================================
+               RESTORE PREVIOUS SIDEBAR STATE
+            ===================================== */
+
+            let savedSidebarState = "expanded";
+
+
+            try {
+
+                savedSidebarState =
+                    localStorage.getItem("sidebar") || "expanded";
+
+            } catch (error) {
+
+                console.warn("Unable to read sidebar state:", error);
+
+            }
+
+
+            applySidebarState(savedSidebarState === "collapsed");
+
+
+
+            /* =====================================
+               SIDEBAR OPEN / CLOSE
+            ===================================== */
+
+            if (toggleBtn) {
+
+                toggleBtn.addEventListener("click", function (event) {
+
+
+                    event.preventDefault();
+
+                    event.stopPropagation();
+
+
+                    const willCollapse =
+                        !sidebar.classList.contains("collapsed");
+
+
+                    applySidebarState(willCollapse);
+
+
+                    try {
+
+                        localStorage.setItem(
+                            "sidebar",
+                            willCollapse ? "collapsed" : "expanded"
+                        );
+
+                    } catch (error) {
+
+                        console.warn("Unable to save sidebar state:", error);
+
+                    }
+
+
+                });
+
+            }
+
+
+
+            /* =====================================
+               USER DROPDOWN
+            ===================================== */
 
             if (userMenuBtn && userDropdown) {
 
                 userMenuBtn.addEventListener("click", function (event) {
 
+
                     event.preventDefault();
+
                     event.stopPropagation();
+
 
                     const isOpen = userDropdown.classList.contains("show");
 
+
                     userDropdown.classList.toggle("show", !isOpen);
+
 
                     userMenuBtn.setAttribute(
                         "aria-expanded",
                         String(!isOpen)
                     );
 
+
                 });
 
+
                 userDropdown.addEventListener("click", function (event) {
+
                     event.stopPropagation();
+
                 });
 
             }
 
 
-            // Close user dropdown when clicking elsewhere.
+
+            /* =====================================
+               CLOSE USER DROPDOWN WHEN CLICKING OUTSIDE
+            ===================================== */
 
             document.addEventListener("click", function () {
 
+
                 if (userDropdown) {
+
                     userDropdown.classList.remove("show");
+
                 }
 
+
                 if (userMenuBtn) {
+
                     userMenuBtn.setAttribute("aria-expanded", "false");
+
                 }
+
 
             });
 
+
         });
+
     </script>
+
 
 
     <!-- Page-specific JavaScript -->
 
     {% block extra_js %}{% endblock %}
+
 
 </body>
 

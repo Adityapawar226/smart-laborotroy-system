@@ -1,10 +1,14 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <title>{{ patient.name|replace(" ", "_") }}_Report</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/view_report.css') }}">
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/view_report.css') }}?v=20261128e">
 
     <style>
         .report-description-block {
@@ -15,281 +19,822 @@
             break-inside: auto;
             page-break-inside: auto;
         }
+
         .report-description-title {
             margin: 0 0 2mm;
             font-size: 12px;
             font-weight: 700;
         }
+
         .report-description-text {
             white-space: pre-wrap;
             overflow-wrap: anywhere;
             line-height: 1.4;
             font-size: 11px;
         }
+
+        /* Reference range */
+        .reference-range-cell {
+            white-space: pre-line;
+            line-height: 1.35;
+            vertical-align: middle;
+            padding: 5px 8px;
+        }
+
+        /* Interpretation */
+        .interpretation-row td {
+            padding: 5px 8px 9px 8px;
+            font-size: 13px;
+            line-height: 1.4;
+            color: #333;
+            border-bottom: 1px solid #ddd;
+            white-space: pre-line;
+        }
+
+        .interpretation-row strong {
+            font-weight: 700;
+        }
+
+        /* RESULT TEXT ONLY - NO CELL BACKGROUND */
+        .result-cell {
+            font-weight: 600;
+            padding: 5px 8px;
+            background: transparent !important;
+        }
+
+        /* GREEN: Normal / Desirable / Optimal */
+        .result-cell.status-normal {
+            color: #198754 !important;
+            font-weight: 700;
+        }
+
+        /* RED: Abnormal / Low / High / Invalid */
+        .result-cell.status-high,
+        .result-cell.status-low,
+        .result-cell.status-borderline,
+        .result-cell.status-out_of_range,
+        .result-cell.status-invalid {
+            color: #dc3545 !important;
+            font-weight: 700;
+        }
+.result-cell {
+    background: transparent !important;
+    font-weight: 600;
+}
+
+.result-cell.status-normal {
+    color: #198754 !important;
+    font-weight: 700;
+}
+
+.result-cell.status-high,
+.result-cell.status-low,
+.result-cell.status-borderline,
+.result-cell.status-out_of_range,
+.result-cell.status-invalid {
+    color: #dc3545 !important;
+    font-weight: 700;
+}
+
     </style>
 
 </head>
 
 <body class="show-hf">
 
-<div class="report-controls">
-    {% if not public_view %}
-    <a href="{{ url_for('reports_management') }}" class="back-btn">← Back</a>
-    {% endif %}
+{# Header / footer are written once and rendered twice:
+   - inside each test table (thead/tfoot) -> visible on screen, invisible spacer in print
+   - as fixed elements (.print-fixed-*)    -> repeated at the page edges when printing #}
+{% macro render_header() %}
+<div class="report-header toggleable-header">
 
-    <label class="hf-toggle-label">
-        <input type="checkbox" id="hfToggle" checked onchange="toggleHeaderFooter(this)">
-        Show Header & Footer
-    </label>
-
-    <button type="button" class="print-btn" onclick="window.print()">🖨 Print Report</button>
-</div>
-<div class="print-layout-wrap">
-    {% for test in report_structure %}
-    <table class="print-layout report-test-page">
-        <thead>
-            <tr>
-                <td>
-                    <div class="report-header toggleable-header">
                         {% if lab_settings and lab_settings.report_header %}
+
                         <img
                             src="{% set header_asset = lab_settings.report_header|string %}{{ header_asset if header_asset.startswith('http') or header_asset.startswith('data:') else url_for('static', filename='uploads/report_header/' ~ header_asset) }}"
                             class="report-header-image"
                             alt="Report Header"
                         >
+
                         {% endif %}
+
                     </div>
-                </td>
-            </tr>
-        </thead>
+{% endmacro %}
 
-        <tbody>
-            <tr>
-                <td>
-                    <main class="report-flow">
-                        <section class="test-block test-page">
-                            <div class="test-start">
-                                <div class="patient-card">
-                                    <div class="info-item"><strong>Patient Name :</strong> {{ patient.name }}</div>
-<div class="info-item"><strong>Patient ID :</strong> {{ patient.patient_id }}</div>
+{% macro render_footer() %}
+<div class="signature-footer-block">
 
-<div class="info-item"><strong>Age / Gender :</strong> {{ patient.age }} Years / {{ patient.gender }}</div>
-<div class="info-item"><strong>Sample ID :</strong> {{ patient.sample_id or '-' }}</div>
-<div class="info-item"><strong>Doctor :</strong> {{ patient.doctor_name }}</div>
-
-<div class="info-item"><strong>Collected On :</strong> {{ patient.collection_date }}</div>
-<div class="info-item">
-    <strong>Report Date :</strong> {{ patient.report_date or '-' }}
-</div>
-<div class="info-item"><strong>Report No :</strong> REP-{{ patient.patient_id }}</div>
-                                    {% if qr_code %}
-                                    <div class="qr-report-box">
-                                        <img
-                                            src="data:image/png;base64,{{ qr_code }}"
-                                            class="report-qr"
-                                            alt="Report QR Code"
-                                        >
-                                        
-                                    </div>
-                                    {% endif %}
-                                </div>
-
-                                <hr class="patient-divider">
-                                <div class="test-title">{{ test.test_name }}</div>
-                            </div>
-
-                            <div class="test-content">
-                                {% for section in test.sections %}
-                                <div class="section-block">
-                                    {% if section.section_name %}
-                                    <div class="section-title">{{ section.section_name }}</div>
-                                    {% endif %}
-
-                                    {% if section.description %}
-                                    <div class="section-description">{{ section.description }}</div>
-                                    {% endif %}
-
-                                    {# Show the parameter table column headings only once per section. #}
-                                    {% set table_state = namespace(header_shown=false) %}
-                                    {% for component in section.components %}
-                                        {% if component.component_type == "heading" and component.component_content %}
-                                        <div class="report-heading">{{ component.component_content }}</div>
-                                        {% endif %}
-
-                                        {% if component.component_type == "paragraph" and component.component_content %}
-                                        <div class="report-paragraph">{{ component.component_content }}</div>
-                                        {% endif %}
-
-                                        {% if component.component_type in ["parameter", "parameter_table", "formula"] %}
-                                            {% if component.parameters %}
-                                            <table class="report-table">
-                                                {% if not table_state.header_shown %}
-                                                <thead>
-                                                    <tr>
-                                                        <th class="parameter-column">Parameter</th>
-                                                        <th class="result-column">Result</th>
-                                                        <th class="unit-column">Unit</th>
-                                                        <th class="reference-column">Reference Range</th>
-                                                    </tr>
-                                                </thead>
-                                                {% set table_state.header_shown = true %}
-                                                {% endif %}
-                                                <tbody>
-                                                    {% for parameter in component.parameters %}
-                                                        {% if parameter.result is not none and parameter.result|string|trim != '' %}
-                                                        <tr class="parameter-group">
-                                                            <td>{{ parameter.display_name }}</td>
-                                                            <td class="{% if parameter.status == 'high' %}high{% elif parameter.status == 'low' %}low{% else %}normal{% endif %}">
-                                                                {% if parameter.status == "high" %}↑{% elif parameter.status == "low" %}↓{% endif %}
-                                                                {{ parameter.result }}
-                                                            </td>
-                                                            <td>{{ parameter.unit or '-' }}</td>
-                                                            <td>{{ parameter.reference_range or '-' }}</td>
-                                                        </tr>
-
-                                                        {% if parameter.reference_text %}
-                                                        <tr class="reference-text-row">
-                                                            <td colspan="4">
-                                                                <div class="reference-text-inline">
-                                                                    <strong>Reference Range</strong>
-                                                                    <div>{{ parameter.reference_text | replace('\r\n', '<br>') | replace('\n', '<br>') | safe }}</div>
-                                                                </div>
-                                                            </td>
-                                                        </tr>
-                                                        {% endif %}
-                                                        {% endif %}
-                                                    {% endfor %}
-                                                </tbody>
-                                            </table>
-                                            {% endif %}
-                                        {% endif %}
-
-                                        {% if component.component_type in ["dictionary_result", "dictionary"] and component.selected_value %}
-                                        <div class="dictionary-result">
-                                            <span class="dictionary-result-label">{{ component.component_name }}</span>
-                                            <span class="dictionary-result-value">{{ component.selected_value }}</span>
-                                        </div>
-                                        {% endif %}
-
-                                        {% if component.component_type == "dropdown" %}
-                                            {% set ns = namespace(has_value=false) %}
-                                            {% for parameter in component.parameters %}
-                                                {% if parameter.result is not none and parameter.result|string|trim != '' and parameter.result|string|trim != '-' %}
-                                                    {% set ns.has_value = true %}
-                                                {% endif %}
-                                            {% endfor %}
-
-                                            {% if ns.has_value %}
-                                            <div class="dropdown-section">
-                                                <div class="report-heading">{{ component.component_content or '' }}</div>
-                                                <table class="report-table dropdown-table">
-                                                    <tbody>
-                                                        {% for parameter in component.parameters %}
-                                                            {% if parameter.result is not none and parameter.result|string|trim != '' and parameter.result|string|trim != '-' %}
-                                                            <tr>
-                                                                <td class="dropdown-label">{{ parameter.display_name }}</td>
-                                                                <td class="dropdown-result">{{ parameter.result }}</td>
-                                                            </tr>
-                                                            {% endif %}
-                                                        {% endfor %}
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                            {% endif %}
-                                        {% endif %}
-                                    {% endfor %}
-                                </div>
-                                {% endfor %}
-                            </div>
-                        </section>
-                    </main>
-
-                    {% if loop.last and report_description is defined and report_description|string|trim %}
-                    <section class="report-description-block">
-                        <h3 class="report-description-title">Description / Additional Notes</h3>
-                        <div class="report-description-text">{{ report_description }}</div>
-                    </section>
-                    {% endif %}
-                </td>
-            </tr>
-        </tbody>
-
-        <tfoot>
-            <tr>
-                <td>
-                    <div class="signature-footer-block">
                         {% if signatories.primary or signatories.secondary %}
+
                         <div class="report-signatories">
+
+                            <!-- PRIMARY SIGNATORY -->
                             {% if signatories.primary %}
+
                             <div class="sign-box">
+
                                 {% if signatories.primary.signature %}
+
                                 <img
                                     src="{% set primary_signature_asset = signatories.primary.signature|string %}{{ primary_signature_asset if primary_signature_asset.startswith('http') or primary_signature_asset.startswith('data:') else url_for('static', filename='uploads/signatories/' ~ primary_signature_asset) }}"
                                     class="signature-image"
                                     alt="Primary Signature"
                                 >
+
                                 {% endif %}
-                                <div class="sign-name">{{ signatories.primary.name }}</div>
-                                <div class="sign-designation">{{ signatories.primary.designation }}</div>
+
+                                <div class="sign-name">
+                                    {{ signatories.primary.name }}
+                                </div>
+
+                                <div class="sign-designation">
+                                    {{ signatories.primary.designation }}
+                                </div>
+
                             </div>
+
                             {% endif %}
 
+                            <!-- SECONDARY SIGNATORY -->
                             {% if signatories.secondary %}
+
                             <div class="sign-box">
 
-    {% if signatories.secondary.signature
-          and signatories.secondary.signature|string|lower != 'none' %}
-        <img
-            src="{% set secondary_signature_asset = signatories.secondary.signature|string %}{{ secondary_signature_asset if secondary_signature_asset.startswith('http') or secondary_signature_asset.startswith('data:') else url_for('static', filename='uploads/signatories/' ~ secondary_signature_asset) }}"
-            class="signature-image"
-            alt="Secondary Signature"
-        >
-    {% endif %}
+                                {% if signatories.secondary.signature
+                                      and signatories.secondary.signature|string|lower != 'none' %}
 
-    {% if signatories.secondary.name
-          and signatories.secondary.name|string|lower != 'none' %}
-        <div class="sign-name">{{ signatories.secondary.name }}</div>
-    {% endif %}
+                                <img
+                                    src="{% set secondary_signature_asset = signatories.secondary.signature|string %}{{ secondary_signature_asset if secondary_signature_asset.startswith('http') or secondary_signature_asset.startswith('data:') else url_for('static', filename='uploads/signatories/' ~ secondary_signature_asset) }}"
+                                    class="signature-image"
+                                    alt="Secondary Signature"
+                                >
 
-    {% if signatories.secondary.designation
-          and signatories.secondary.designation|string|lower != 'none' %}
-        <div class="sign-designation">{{ signatories.secondary.designation }}</div>
-    {% endif %}
+                                {% endif %}
 
-</div>
+                                {% if signatories.secondary.name
+                                      and signatories.secondary.name|string|lower != 'none' %}
+
+                                <div class="sign-name">
+                                    {{ signatories.secondary.name }}
+                                </div>
+
+                                {% endif %}
+
+                                {% if signatories.secondary.designation
+                                      and signatories.secondary.designation|string|lower != 'none' %}
+
+                                <div class="sign-designation">
+                                    {{ signatories.secondary.designation }}
+                                </div>
+
+                                {% endif %}
+
+                            </div>
+
                             {% endif %}
+
                         </div>
+
                         {% endif %}
 
                         <div class="report-footer toggleable-footer">
+
                             {% if lab_settings and lab_settings.report_footer %}
+
                             <img
                                 src="{% set footer_asset = lab_settings.report_footer|string %}{{ footer_asset if footer_asset.startswith('http') or footer_asset.startswith('data:') else url_for('static', filename='uploads/report_footer/' ~ footer_asset) }}"
                                 class="report-footer-image"
                                 alt="Report Footer"
                             >
+
                             {% else %}
+
                             ***** End Of Report *****
+
                             {% endif %}
+
                         </div>
+
                     </div>
+{% endmacro %}
+
+
+
+<div class="report-controls">
+
+    {% if not public_view %}
+    <a href="{{ url_for('reports_management') }}" class="back-btn">
+        ← Back
+    </a>
+    {% endif %}
+
+    <label class="hf-toggle-label">
+        <input type="checkbox"
+               id="hfToggle"
+               checked
+               onchange="toggleHeaderFooter(this)">
+        Show Header & Footer
+    </label>
+
+    <button type="button"
+            class="print-btn"
+            onclick="window.print()">
+        🖨 Print Report
+    </button>
+
+</div>
+
+<div class="print-layout-wrap">
+
+    {% for test in report_structure %}
+
+    <table class="print-layout report-test-page">
+
+        <!-- HEADER -->
+        <thead>
+            <tr>
+                <td>
+
+                    {{ render_header() }}
+
+                    </td>
+            </tr>
+        </thead>
+
+        <!-- REPORT BODY -->
+        <tbody>
+            <tr>
+                <td>
+
+                    <main class="report-flow">
+
+                        <section class="test-block test-page">
+
+                            <div class="test-start">
+
+                                <div class="patient-card">
+
+                                    <div class="info-item">
+                                        <strong>Patient Name :</strong>
+                                        {{ patient.name }}
+                                    </div>
+
+                                    <div class="info-item">
+                                        <strong>Patient ID :</strong>
+                                        {{ patient.patient_id }}
+                                    </div>
+
+                                    <div class="info-item">
+                                        <strong>Age / Gender :</strong>
+                                        {{ patient.age }} Years / {{ patient.gender }}
+                                    </div>
+
+                                    <div class="info-item">
+                                        <strong>Sample ID :</strong>
+                                        {{ patient.sample_id or '-' }}
+                                    </div>
+
+                                    <div class="info-item">
+                                        <strong>Doctor :</strong>
+                                        {{ patient.doctor_name }}
+                                    </div>
+
+                                    <div class="info-item">
+                                        <strong>Collected On :</strong>
+                                        {{ patient.collection_date }}
+                                    </div>
+
+                                    <div class="info-item">
+                                        <strong>Report Date :</strong>
+                                        {{ patient.report_date or '-' }}
+                                    </div>
+
+                                    <div class="info-item">
+                                        <strong>Report No :</strong>
+                                        REP-{{ patient.patient_id }}
+                                    </div>
+
+                                    {% if qr_code %}
+
+                                    <div class="qr-report-box">
+
+                                        <img
+                                            src="data:image/png;base64,{{ qr_code }}"
+                                            class="report-qr"
+                                            alt="Report QR Code"
+                                        >
+
+                                    </div>
+
+                                    {% endif %}
+
+                                </div>
+
+                                <hr class="patient-divider">
+
+                                <div class="test-title">
+                                    {{ test.test_name }}
+                                </div>
+
+                            </div>
+
+                            <div class="test-content">
+
+                                {% for section in test.sections %}
+
+                                <div class="section-block">
+
+                                    {% if section.section_name %}
+                                    <div class="section-title">
+                                        {{ section.section_name }}
+                                    </div>
+                                    {% endif %}
+
+                                    {% if section.description %}
+                                    <div class="section-description">
+                                        {{ section.description }}
+                                    </div>
+                                    {% endif %}
+
+                                    {% set table_state = namespace(header_shown=false) %}
+
+                                    {% for component in section.components %}
+
+                                        <!-- HEADING -->
+                                        {% if component.component_type == "heading"
+                                              and component.component_content %}
+
+                                        <div class="report-heading">
+                                            {{ component.component_content }}
+                                        </div>
+
+                                        {% endif %}
+
+                                        <!-- PARAGRAPH -->
+                                        {% if component.component_type == "paragraph"
+                                              and component.component_content %}
+
+                                        <div class="report-paragraph">
+                                            {{ component.component_content }}
+                                        </div>
+
+                                        {% endif %}
+
+                                        <!-- PARAMETER TABLE -->
+                                        {% if component.component_type in [
+                                            "parameter",
+                                            "parameter_table",
+                                            "formula"
+                                        ] %}
+
+                                            {% if component.parameters %}
+
+                                            <table class="report-table">
+
+                                                {% if not table_state.header_shown %}
+
+                                                <thead>
+                                                    <tr>
+                                                        <th class="parameter-column">
+                                                            Parameter
+                                                        </th>
+
+                                                        <th class="result-column">
+                                                            Result
+                                                        </th>
+
+                                                        <th class="unit-column">
+                                                            Unit
+                                                        </th>
+
+                                                        <th class="reference-column">
+                                                            Reference Range
+                                                        </th>
+                                                    </tr>
+                                                </thead>
+
+                                                {% set table_state.header_shown = true %}
+
+                                                {% endif %}
+
+                                                <tbody>
+
+                                                    {% for parameter in component.parameters %}
+
+                                                        {% if parameter.result is not none
+                                                              and parameter.result|string|trim != '' %}
+
+                                                        <tr class="parameter-group">
+
+                                                            <!-- PARAMETER NAME -->
+                                                            <td>
+                                                                {{ parameter.display_name or parameter.name }}
+                                                            </td>
+
+                                                            <!-- RESULT: TEXT-ONLY HIGHLIGHT -->
+                                                            <td class="result-cell{% if parameter.status == 'normal' %} status-normal{% elif parameter.status in ['high', 'low', 'borderline', 'out_of_range', 'invalid'] %} status-high{% endif %}">
+
+                                                                {{ parameter.result }}
+
+                                                            </td>
+
+                                                            <!-- UNIT -->
+                                                            <td>
+                                                                {{ parameter.unit or '-' }}
+                                                            </td>
+
+                                                            <!-- REFERENCE RANGE -->
+                                                            <td class="reference-range-cell">
+                                                                {{ parameter.reference_text or parameter.reference_range or '-' }}
+                                                            </td>
+
+                                                        </tr>
+
+                                                        <!-- INTERPRETATION -->
+                                                        {% if parameter.interpretation
+                                                              and parameter.interpretation|string|trim not in ['', 'None'] %}
+
+                                                        <tr class="interpretation-row">
+
+                                                            <td colspan="4">
+
+                                                                <strong>
+                                                                    Interpretation:
+                                                                </strong>
+
+                                                                {{ parameter.interpretation }}
+
+                                                            </td>
+
+                                                        </tr>
+
+                                                        {% endif %}
+
+                                                        {% endif %}
+
+                                                    {% endfor %}
+
+                                                </tbody>
+
+                                            </table>
+
+                                            {% endif %}
+
+                                        {% endif %}
+
+                                        <!-- DICTIONARY / DROPDOWN RESULT -->
+                                        {% if component.component_type in [
+                                            "dictionary_result",
+                                            "dictionary"
+                                        ] and component.selected_value %}
+
+                                        <div class="dictionary-result">
+
+                                            <span class="dictionary-result-label">
+                                                {{ component.component_name }}
+                                            </span>
+
+                                            <span class="dictionary-result-value">
+                                                {{ component.selected_value }}
+                                            </span>
+
+                                        </div>
+
+                                        {% endif %}
+
+                                        <!-- DROPDOWN COMPONENT -->
+                                        {% if component.component_type == "dropdown" %}
+
+                                            {% set ns = namespace(has_value=false) %}
+
+                                            {% for parameter in component.parameters %}
+
+                                                {% if parameter.result is not none
+                                                      and parameter.result|string|trim != ''
+                                                      and parameter.result|string|trim != '-' %}
+
+                                                    {% set ns.has_value = true %}
+
+                                                {% endif %}
+
+                                            {% endfor %}
+
+                                            {% if ns.has_value %}
+
+                                            <div class="dropdown-section">
+
+                                                <div class="report-heading">
+                                                    {{ component.component_content or '' }}
+                                                </div>
+
+                                                <table class="report-table dropdown-table">
+
+                                                    <tbody>
+
+                                                        {% for parameter in component.parameters %}
+
+                                                            {% if parameter.result is not none
+                                                                  and parameter.result|string|trim != ''
+                                                                  and parameter.result|string|trim != '-' %}
+
+                                                            <tr>
+
+                                                                <td class="dropdown-label">
+                                                                    {{ parameter.display_name }}
+                                                                </td>
+
+                                                                <td class="dropdown-result">
+                                                                    {{ parameter.result }}
+                                                                </td>
+
+                                                            </tr>
+
+                                                            {% endif %}
+
+                                                        {% endfor %}
+
+                                                    </tbody>
+
+                                                </table>
+
+                                            </div>
+
+                                            {% endif %}
+
+                                        {% endif %}
+
+                                    {% endfor %}
+
+                                </div>
+
+                                {% endfor %}
+
+                            </div>
+
+                        </section>
+
+                    </main>
+
+                    <!-- REPORT DESCRIPTION -->
+                    {% if loop.last
+                          and report_description is defined
+                          and report_description|string|trim not in ['', 'None'] %}
+
+                    <section class="report-description-block">
+
+                        <h3 class="report-description-title">
+                            Description / Additional Notes
+                        </h3>
+
+                        <div class="report-description-text">
+                            {{ report_description }}
+                        </div>
+
+                    </section>
+
+                    {% endif %}
+
+                </td>
+            </tr>
+        </tbody>
+
+        <!-- FOOTER -->
+        <tfoot>
+            <tr>
+                <td>
+
+                    {{ render_footer() }}
+
                 </td>
             </tr>
         </tfoot>
+
     </table>
+
     {% endfor %}
+
+    <!-- PRINT ONLY: header/footer repeated on every printed page, pinned to the page edges -->
+    <div class="print-fixed print-fixed-header" aria-hidden="true">{{ render_header() }}</div>
+    <div class="print-fixed print-fixed-footer" aria-hidden="true">{{ render_footer() }}</div>
+
 </div>
 
+<!-- A4 pages are built here by the script below (header top, signature+footer bottom) -->
+<div id="sheets" class="sheets"></div>
+
 <script>
+/* Builds explicit A4 sheets from the server-rendered report.
+   Each sheet = header (top) + content + signature/footer (bottom),
+   so the footer is always pinned to the bottom of every page.
+   If anything fails, the original table layout is left in place. */
+(function () {
+    var SHEET_BODY_TOLERANCE = 1;   // px
+    var built = false;
+
+    function el(tag, cls) {
+        var e = document.createElement(tag);
+        if (cls) e.className = cls;
+        return e;
+    }
+
+    function collectAtoms(wrap) {
+        // Atoms are the smallest pieces that may not be split across pages:
+        // a block (patient card, heading, paragraph, ...) or a group of
+        // table rows (a parameter row + its interpretation row).
+        var atoms = [];
+        var tables = wrap.querySelectorAll('table.report-test-page');
+
+        Array.prototype.forEach.call(tables, function (t, testIndex) {
+            if (testIndex > 0) atoms.push({ kind: 'break' });
+
+            var testHeader = t.querySelector('.test-content .report-table thead');
+
+            var start = t.querySelector('.test-start');
+            if (start) atoms.push({ kind: 'block', node: start, keep: true, ts: start });
+
+            var sections = t.querySelectorAll('.test-content > .section-block');
+            Array.prototype.forEach.call(sections, function (sec) {
+                Array.prototype.forEach.call(sec.children, function (ch) {
+                    if (ch.classList.contains('section-title')) return;
+
+                    if (ch.tagName === 'TABLE' && ch.classList.contains('report-table')) {
+                        var body = ch.tBodies[0];
+                        if (!body) return;
+                        var group = null;
+                        Array.prototype.forEach.call(body.rows, function (r) {
+                            var attached = r.classList.contains('interpretation-row') ||
+                                           r.classList.contains('reference-text-row');
+                            if (attached && group) {
+                                group.rows.push(r);
+                            } else {
+                                group = { kind: 'rows', table: ch, rows: [r], testHeader: testHeader, ts: start };
+                                atoms.push(group);
+                            }
+                        });
+                    } else {
+                        atoms.push({
+                            kind: 'block',
+                            node: ch,
+                            keep: ch.classList.contains('report-heading'),
+                            ts: start
+                        });
+                    }
+                });
+            });
+
+            var desc = t.querySelector('.report-description-block');
+            if (desc) atoms.push({ kind: 'block', node: desc, ts: start });
+        });
+
+        return atoms;
+    }
+
+    function makeTable(src, atPageTop, testHeader) {
+        var tbl = el('table', src.className);
+        var head = src.tHead || (atPageTop ? testHeader : null);
+        if (head) tbl.appendChild(head.cloneNode(true));
+        tbl.appendChild(el('tbody'));
+        return tbl;
+    }
+
+    function build() {
+        var wrap = document.querySelector('.print-layout-wrap');
+        var host = document.getElementById('sheets');
+        if (!wrap || !host) return;
+
+        var headerSrc = wrap.querySelector('thead .report-header');
+        var footerSrc = wrap.querySelector('tfoot .signature-footer-block');
+        var atoms = collectAtoms(wrap);
+        if (!atoms.length) throw new Error('nothing to paginate');
+
+        document.body.classList.add('js-paginated');
+        host.innerHTML = '';
+
+        var sheet, body, cur = [];
+
+        function newSheet() {
+            sheet = el('div', 'sheet');
+            var h = el('div', 'sheet-header');
+            if (headerSrc) h.appendChild(headerSrc.cloneNode(true));
+            body = el('div', 'sheet-body');
+            var f = el('div', 'sheet-footer');
+            if (footerSrc) f.appendChild(footerSrc.cloneNode(true));
+            sheet.appendChild(h);
+            sheet.appendChild(body);
+            sheet.appendChild(f);
+            host.appendChild(sheet);
+            cur = [];
+        }
+
+        function draw(list) {
+            body.innerHTML = '';
+            var lastTbl = null, lastSrc = null;
+            list.forEach(function (a, i) {
+                if (a.kind === 'block') {
+                    body.appendChild(a.node.cloneNode(true));
+                    lastSrc = null;
+                } else {
+                    if (lastSrc !== a.table) {
+                        lastTbl = makeTable(a.table, list.slice(0, i).every(function (x) { return x.lead; }), a.testHeader);
+                        body.appendChild(lastTbl);
+                        lastSrc = a.table;
+                    }
+                    var tb = lastTbl.tBodies[0];
+                    a.rows.forEach(function (r) { tb.appendChild(r.cloneNode(true)); });
+                }
+            });
+        }
+
+        function overflows() {
+            return body.scrollHeight - body.clientHeight > SHEET_BODY_TOLERANCE;
+        }
+
+        newSheet();
+
+        atoms.forEach(function (a) {
+            if (a.kind === 'break') {
+                if (cur.length) newSheet();
+                return;
+            }
+
+            cur.push(a);
+            draw(cur);
+            if (!overflows()) return;
+
+            // Does not fit: move it (and any heading that must stay with it) to a new page.
+            cur.pop();
+            var carry = [];
+            while (cur.length > 1 && cur[cur.length - 1].keep) carry.unshift(cur.pop());
+
+            var onlyLead = cur.every(function (x) { return x.lead || (x.kind === 'block' && x.node === a.ts); });
+            if (onlyLead) {
+                // Alone on an empty page (patient block only) and still too tall: let this sheet grow.
+                cur.push(a);
+                draw(cur);
+                sheet.classList.add('sheet-grow');
+                return;
+            }
+
+            draw(cur);            // finish the current page without the moved atoms
+            newSheet();
+            cur = carry.concat([a]);
+            // Continuation page: repeat the patient details + test title, as on page 1.
+            var first = cur[0];
+            var startsWithPatient = first.kind === 'block' && first.node === a.ts;
+            if (a.ts && !startsWithPatient) {
+                cur.unshift({ kind: 'block', node: a.ts, keep: true, lead: true, ts: a.ts });
+            }
+            draw(cur);
+            if (overflows()) sheet.classList.add('sheet-grow');
+        });
+
+        // Re-flow once if a header/footer image finishes loading late.
+        if (!built) {
+            built = true;
+            Array.prototype.forEach.call(host.querySelectorAll('.sheet-header img, .sheet-footer img'), function (img) {
+                if (!img.complete) {
+                    img.addEventListener('load', function () { safeBuild(); }, { once: true });
+                }
+            });
+        }
+    }
+
+    function safeBuild() {
+        try {
+            build();
+        } catch (e) {
+            if (window.console) console.error('Report pagination failed, using fallback layout', e);
+            document.body.classList.remove('js-paginated');
+            var host = document.getElementById('sheets');
+            if (host) host.innerHTML = '';
+        }
+    }
+
+    window.addEventListener('load', safeBuild);
+    window.addEventListener('beforeprint', function () {
+        if (!document.querySelector('#sheets .sheet')) safeBuild();
+    });
+})();
+</script>
+
+<script>
+
 function toggleHeaderFooter(checkbox) {
+
     if (checkbox.checked) {
+
         document.body.classList.add('show-hf');
         document.body.classList.remove('hide-hf');
+
     } else {
+
         document.body.classList.remove('show-hf');
         document.body.classList.add('hide-hf');
+
     }
+
 }
+
 </script>
 
 </body>

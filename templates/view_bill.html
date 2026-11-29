@@ -1,26 +1,460 @@
+
 <!DOCTYPE html>
 <html lang="en">
 
 <head>
-
     <meta charset="UTF-8">
-
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Bill Receipt</title>
 
     <link rel="stylesheet"
           href="{{ url_for('static', filename='css/view_bill.css') }}">
 
-</head>
+    <style>
 
+        /* =====================================
+           GENERAL BILL LAYOUT
+        ===================================== */
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 20px;
+            background: #eeeeee;
+            color: #111111;
+            font-family: Arial, sans-serif;
+        }
+
+        .bill-container {
+            width: 100%;
+            max-width: 950px;
+            margin: auto;
+        }
+
+        .bill {
+            position: relative;
+            background: #ffffff;
+            padding: 30px;
+            color: #111111;
+        }
+
+
+        /* =====================================
+           TOP BUTTONS
+        ===================================== */
+
+        .top-buttons {
+            display: flex;
+            justify-content: flex-end;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+
+        .top-buttons button {
+            padding: 10px 18px;
+            border: none;
+            border-radius: 6px;
+            background: #2864e8;
+            color: white;
+            cursor: pointer;
+        }
+
+        .top-buttons a {
+            text-decoration: none;
+        }
+
+
+        /* =====================================
+           HEADER IMAGE
+        ===================================== */
+
+        .bill-header {
+            width: 100%;
+            margin-bottom: 20px;
+        }
+
+        .bill-header-image {
+            display: block;
+            width: 100%;
+            max-height: 180px;
+            object-fit: contain;
+        }
+
+
+        /* =====================================
+           TITLE
+        ===================================== */
+
+        .bill h2 {
+            text-align: center;
+            font-size: 30px;
+            font-weight: 500;
+            margin: 25px 0;
+        }
+
+
+        /* =====================================
+           PATIENT DETAILS
+        ===================================== */
+
+        .patient-details {
+            display: flex;
+            justify-content: space-between;
+            gap: 30px;
+            margin-bottom: 25px;
+        }
+
+        .patient-details .left,
+        .patient-details .right {
+            width: 50%;
+        }
+
+        .patient-details p {
+            margin: 10px 0;
+            font-size: 16px;
+        }
+
+
+        /* =====================================
+           TEST TABLE
+        ===================================== */
+
+        .bill-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+
+        .bill-table th {
+            padding: 12px 8px;
+            text-align: left;
+            border-bottom: 2px solid #111;
+            font-size: 15px;
+        }
+
+        .bill-table td {
+            padding: 12px 8px;
+            border-bottom: 1px solid #dddddd;
+            font-size: 15px;
+        }
+
+        .bill-table th:last-child,
+        .bill-table td:last-child {
+            text-align: right;
+        }
+
+        .bill-table .no-tests {
+            text-align: center !important;
+            padding: 20px;
+            color: #777;
+        }
+
+
+        /* =====================================
+           TOTAL SUMMARY
+        ===================================== */
+
+        .total-table {
+            width: 55%;
+            margin-left: auto;
+            margin-top: 20px;
+            border-collapse: collapse;
+        }
+
+        .total-table td {
+            padding: 9px 5px;
+            font-size: 17px;
+        }
+
+        .total-table .label {
+            font-weight: bold;
+        }
+
+        .total-table td:last-child {
+            text-align: right;
+        }
+
+        .total-table .grand-total td {
+            font-weight: bold;
+            font-size: 19px;
+            border-top: 1px solid #222;
+        }
+
+
+        /* =====================================
+           PAYMENT STATUS
+        ===================================== */
+
+        .payment-status {
+            margin-top: 15px;
+            font-weight: bold;
+            font-size: 15px;
+        }
+
+
+        /* =====================================
+           THANK YOU
+        ===================================== */
+
+        .thank {
+            margin-top: 25px;
+            font-size: 19px;
+        }
+
+
+        /* =====================================
+           FOOTER IMAGE
+        ===================================== */
+
+        .bill-footer {
+            width: 100%;
+            margin-top: 20px;
+        }
+
+        .bill-footer-image {
+            display: block;
+            width: 100%;
+            max-height: 130px;
+            object-fit: contain;
+        }
+
+
+        /* =====================================
+           PRINT SETTINGS
+        ===================================== */
+
+        @media print {
+
+            @page {
+                size: A4;
+                margin: 10mm;
+            }
+
+            html,
+            body {
+                width: 100%;
+                margin: 0 !important;
+                padding: 0 !important;
+                background: #ffffff !important;
+            }
+
+            .top-buttons {
+                display: none !important;
+            }
+
+            .bill-container {
+                width: 100% !important;
+                max-width: 100% !important;
+                margin: 0 !important;
+            }
+
+            /*
+               A4 height = 297mm
+               Print margins = 20mm
+               Available height = 277mm
+            */
+
+            .bill {
+                position: relative !important;
+                width: 100% !important;
+                min-height: 277mm !important;
+                height: auto;
+                margin: 0 !important;
+
+                padding: 0 0 32mm 0 !important;
+
+                box-sizing: border-box !important;
+                box-shadow: none !important;
+                background: #ffffff !important;
+            }
+
+            .bill-header {
+                margin-bottom: 15px;
+            }
+
+            .bill-header-image {
+                max-height: 40mm;
+            }
+
+            .bill h2 {
+                margin: 15px 0 20px;
+            }
+
+            .bill-table {
+                page-break-inside: auto;
+                break-inside: auto;
+            }
+
+            .bill-table tr {
+                page-break-inside: avoid;
+                break-inside: avoid;
+            }
+
+            .patient-details,
+            .total-table,
+            .thank,
+            .payment-status {
+                page-break-inside: avoid;
+                break-inside: avoid;
+            }
+
+            /*
+               FOOTER FIX:
+               Anchor footer to bottom of the receipt page.
+            */
+
+            .bill-footer {
+                position: absolute !important;
+                left: 0 !important;
+                right: 0 !important;
+                bottom: 0 !important;
+
+                width: 100% !important;
+
+                margin: 0 !important;
+                padding: 0 !important;
+
+                page-break-inside: avoid;
+                break-inside: avoid;
+            }
+
+            .bill-footer-image {
+                display: block !important;
+                width: 100% !important;
+                max-height: 27mm !important;
+                object-fit: contain !important;
+                object-position: center bottom;
+            }
+
+        }
+
+
+        /* =====================================
+           MOBILE
+        ===================================== */
+
+        @media screen and (max-width: 600px) {
+
+            body {
+                padding: 10px;
+            }
+
+            .bill {
+                padding: 15px;
+            }
+
+            .patient-details {
+                flex-direction: column;
+                gap: 5px;
+            }
+
+            .patient-details .left,
+            .patient-details .right {
+                width: 100%;
+            }
+
+            .total-table {
+                width: 100%;
+            }
+
+            .bill h2 {
+                font-size: 24px;
+            }
+
+        }
+/* =====================================
+   REDUCE TEXT LINE SPACING ONLY
+===================================== */
+
+/* Patient details */
+.patient-details {
+    margin-bottom: 12px;
+    gap: 20px;
+}
+
+.patient-details p {
+    margin: 3px 0;
+    line-height: 1.2;
+    font-size: 16px;
+}
+
+/* Bill title */
+.bill h2 {
+    margin: 12px 0;
+}
+
+/* Horizontal lines */
+.bill hr {
+    margin: 8px 0;
+}
+
+/* Test table */
+.bill-table {
+    margin-top: 8px;
+}
+
+.bill-table th {
+    padding: 8px 8px;
+    line-height: 1.2;
+}
+
+.bill-table td {
+    padding: 6px 8px;
+    line-height: 1.2;
+}
+
+/* Total summary */
+.total-table {
+    margin-top: 8px;
+}
+
+.total-table td {
+    padding: 5px;
+    line-height: 1.2;
+}
+
+/* Payment status */
+.payment-status {
+    margin-top: 8px;
+    line-height: 1.2;
+}
+
+/* Thank you */
+.thank {
+    margin-top: 12px;
+    line-height: 1.2;
+}
+
+/* Keep original header and footer image sizes */
+.bill-header {
+    margin-bottom: 20px;
+}
+
+.bill-header-image {
+    max-height: 180px;
+}
+
+.bill-footer {
+    margin-top: 20px;
+}
+
+.bill-footer-image {
+    max-height: 130px;
+}
+    </style>
+
+</head>
 
 <body>
 
 <div class="bill-container">
 
-
-    <!-- =========================
+    <!-- =====================================
          TOP BUTTONS
-    ========================== -->
+    ===================================== -->
 
     <div class="top-buttons">
 
@@ -37,49 +471,46 @@
     </div>
 
 
-
-    <!-- =========================
+    <!-- =====================================
          BILL
-    ========================== -->
+    ===================================== -->
 
     <div class="bill">
 
 
-        <!-- =========================
+        <!-- =====================================
              DYNAMIC LAB HEADER
-        ========================== -->
+        ===================================== -->
 
-        {% if lab_settings and lab_settings.report_header %}
+        {% if lab_settings and lab_settings.get('report_header') %}
 
-        <div class="bill-header">
+            {% set header_asset = lab_settings.get('report_header') | string %}
 
-            <img
-                src="{% set header_asset = lab_settings.report_header|string %}{{ header_asset if header_asset.startswith('http') or header_asset.startswith('data:') else url_for('static', filename='uploads/report_header/' ~ header_asset) }}"
-                class="bill-header-image"
-                alt="Lab Header">
+            <div class="bill-header">
 
-        </div>
+                <img
+                    src="{{ header_asset if header_asset.startswith('http') or header_asset.startswith('data:') else url_for('static', filename='uploads/report_header/' ~ header_asset) }}"
+                    class="bill-header-image"
+                    alt="Lab Header"
+                >
+
+            </div>
 
         {% endif %}
 
 
-
-        <!-- =========================
+        <!-- =====================================
              BILL TITLE
-        ========================== -->
+        ===================================== -->
 
         <h2>Bill Receipt</h2>
 
 
-
-        <!-- =========================
+        <!-- =====================================
              PATIENT DETAILS
-        ========================== -->
+        ===================================== -->
 
         <div class="patient-details">
-
-
-            <!-- LEFT -->
 
             <div class="left">
 
@@ -102,50 +533,26 @@
             </div>
 
 
-
-            <!-- RIGHT -->
-
             <div class="right">
 
                 <p>
-
                     <strong>Lab Name :</strong><br>
-
-                    {% if lab_settings and lab_settings.lab_name %}
-
-                        {{ lab_settings.lab_name }}
-
-                    {% else %}
-
-                        NIDAN PATHOLOGY LAB & DIAGNOSTICS
-
-                    {% endif %}
-
+                    {{ lab_settings.get('lab_name', 'SMART LAB') if lab_settings else 'SMART LAB' }}
                 </p>
 
-
                 <p>
-
                     <strong>Pt. ID / Sp. ID :</strong>
                     {{ bill.get('patient_id', '-') or '-' }}
-
                 </p>
 
-
                 <p>
-
                     <strong>Receipt No :</strong>
                     {{ bill.get('receipt_no', '-') or '-' }}
-
                 </p>
 
-
                 <p>
-
                     <strong>Bill Date :</strong>
-
-                    {{ bill.get('payment_date').strftime('%d/%m/%Y') if bill.get('payment_date') else '' }}
-
+                    {{ bill.get('payment_date').strftime('%d/%m/%Y') if bill.get('payment_date') else '-' }}
                 </p>
 
             </div>
@@ -153,33 +560,21 @@
         </div>
 
 
-
         <hr>
 
 
-
-        <!-- =========================
+        <!-- =====================================
              TEST TABLE
-        ========================== -->
+        ===================================== -->
 
         <table class="bill-table">
 
             <thead>
 
                 <tr>
-
-                    <th width="10%">
-                        Sr. No
-                    </th>
-
-                    <th width="70%">
-                        Test Name
-                    </th>
-
-                    <th width="20%">
-                        Price
-                    </th>
-
+                    <th width="10%">Sr. No</th>
+                    <th width="65%">Test Name</th>
+                    <th width="25%">Price (₹)</th>
                 </tr>
 
             </thead>
@@ -187,72 +582,74 @@
 
             <tbody>
 
-                {% for test in tests %}
+                {% if tests %}
 
-                <tr>
+                    {% for test in tests %}
 
-                    <td>
-                        {{ loop.index }}
-                    </td>
+                        <tr>
 
-                    <td>
-                        {{ test.get('test_name', test.get('name', '-')) if test is mapping else test[0] }}
-                    </td>
+                            <td>{{ loop.index }}</td>
 
-                    <td>
-                        {{ "%.2f"|format((test.get("price", test.get("amount", 0)) if test is mapping else test[1])|float) }}
-                    </td>
+                            <td>
+                                {{ test.get('test_name', '-') or '-' }}
+                            </td>
 
-                </tr>
+                            <td>
+                                ₹{{ "%.2f"|format(test.get('test_price', 0)|float) }}
+                            </td>
 
-                {% endfor %}
+                        </tr>
+
+                    {% endfor %}
+
+                {% else %}
+
+                    <tr>
+                        <td colspan="3" class="no-tests">
+                            No test details found.
+                        </td>
+                    </tr>
+
+                {% endif %}
 
             </tbody>
 
         </table>
 
 
-
         <hr>
 
 
-
-        <!-- =========================
-             TOTAL
-        ========================== -->
+        <!-- =====================================
+             BILL TOTAL SUMMARY
+        ===================================== -->
 
         <table class="total-table">
-
 
             <tr>
 
                 <td class="label">
-                    Total
+                    Total Test Price :
                 </td>
 
                 <td>
-                    {{ "%.2f"|format(bill.get("paid_amount", 0)|float) }}
+                    ₹{{ "%.2f"|format(test_total|float) }}
                 </td>
 
             </tr>
 
 
-
-            <tr>
+            <tr class="grand-total">
 
                 <td class="label">
                     Total Payable Amount :
                 </td>
 
                 <td>
-                    {{ "%.2f"|format(bill.get("total_amount", 0)|float) }}
+                    ₹{{ "%.2f"|format(bill.get('total_amount', 0)|float) }}
                 </td>
 
             </tr>
-
-
-
-            {% if bill.get("payment_status") == "Paid" %}
 
 
             <tr>
@@ -262,7 +659,7 @@
                 </td>
 
                 <td>
-                    {{ "%.2f"|format(bill.get("paid_amount", 0)|float) }}
+                    ₹{{ "%.2f"|format(bill.get('paid_amount', 0)|float) }}
                 </td>
 
             </tr>
@@ -275,79 +672,65 @@
                 </td>
 
                 <td>
-                    {{ "%.2f"|format(bill.get("remaining_amount", 0)|float) }}
+                    ₹{{ "%.2f"|format(bill.get('remaining_amount', 0)|float) }}
                 </td>
 
             </tr>
-
-
-            {% else %}
-
-
-            <tr>
-
-                <td class="label">
-                    Total Paid :
-                </td>
-
-                <td>
-                    {{ "%.2f"|format(bill.get("total_amount", 0)|float) }}
-                </td>
-
-            </tr>
-
-
-            <tr>
-
-                <td class="label">
-                    Due Amount :
-                </td>
-
-                <td>
-                    {{ "%.2f"|format(bill.get("remaining_amount", 0)|float) }}
-                </td>
-
-            </tr>
-
-
-            {% endif %}
 
         </table>
 
 
+        <!-- =====================================
+             PAYMENT STATUS
+        ===================================== -->
 
-        <hr>
+        <div class="payment-status">
+
+            Payment Status :
+
+            {% if bill.get('payment_status') == 'Paid' %}
+
+                <span style="color:green;">
+                    PAID
+                </span>
+
+            {% else %}
+
+                <span style="color:#e67e22;">
+                    PENDING
+                </span>
+
+            {% endif %}
+
+        </div>
 
 
-
-        <!-- =========================
+        <!-- =====================================
              THANK YOU
-        ========================== -->
+        ===================================== -->
 
         <div class="thank">
-
-            <strong>
-                Thank You
-            </strong>
-
+            <strong>Thank You</strong>
         </div>
 
 
-
-        <!-- =========================
+        <!-- =====================================
              DYNAMIC LAB FOOTER
-        ========================== -->
+        ===================================== -->
 
-        {% if lab_settings and lab_settings.report_footer %}
+        {% if lab_settings and lab_settings.get('report_footer') %}
 
-        <div class="bill-footer">
+            {% set footer_asset = lab_settings.get('report_footer') | string %}
 
-            <img
-                src="{% set footer_asset = lab_settings.report_footer|string %}{{ footer_asset if footer_asset.startswith('http') or footer_asset.startswith('data:') else url_for('static', filename='uploads/report_footer/' ~ footer_asset) }}"
-                class="bill-footer-image"
-                alt="Lab Footer">
+            <div class="bill-footer">
 
-        </div>
+                <img
+                    src="{{ footer_asset if footer_asset.startswith('http') or footer_asset.startswith('data:') else url_for('static', filename='uploads/report_footer/' ~ footer_asset) }}"
+                    class="bill-footer-image"
+                    alt="Lab Footer"
+                >
+
+            </div>
 
         {% endif %}
 
@@ -356,7 +739,5 @@
 
 </div>
 
-
 </body>
-
 </html>

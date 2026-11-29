@@ -1,4 +1,3 @@
-
 import json
 
 from modules.dictionary_loader import load_dictionary_values
@@ -30,6 +29,37 @@ def _format_number(value):
         return str(value)
 
 
+def calculate_parameter_status(result, lower, upper):
+    """
+    Calculate result status using configured numeric reference limits.
+    Returns: low, normal, high, or None.
+    """
+    if result is None or str(result).strip() in ("", "-"):
+        return None
+
+    try:
+        result_value = float(result)
+    except (ValueError, TypeError):
+        return None
+
+    try:
+        lower_value = float(lower) if lower is not None else None
+        upper_value = float(upper) if upper is not None else None
+    except (ValueError, TypeError):
+        return None
+
+    if lower_value is None and upper_value is None:
+        return None
+
+    if lower_value is not None and result_value < lower_value:
+        return "low"
+
+    if upper_value is not None and result_value > upper_value:
+        return "high"
+
+    return "normal"
+
+
 def _build_reference_range(
     reference_text,
     lower_value,
@@ -40,6 +70,7 @@ def _build_reference_range(
     gender=None,
 ):
     """Build a reference-range string."""
+
     if lower_value is not None and upper_value is not None:
         return (
             f"{_format_number(lower_value)} - "
@@ -60,9 +91,7 @@ def _build_reference_range(
 
 def _age_in_range_unit(age_years, age_unit):
     """
-    Convert the patient's stored age to the unit used by the range.
-
-    Patient registration currently stores age as an integer in years.
+    Convert patient's stored age (years) into the reference range unit.
     """
     if age_years is None:
         return None
@@ -83,15 +112,13 @@ def _age_in_range_unit(age_years, age_unit):
     if unit in {"week", "weeks", "wk", "w"}:
         return age * 52.1775
 
-    # Default: years
     return age
 
 
 def _gender_matches(range_gender, patient_gender):
     """
     Return (matches, specificity).
-
-    Gender-specific matches receive higher priority than general ranges.
+    Gender-specific matches receive higher priority.
     """
     range_value = str(range_gender or "all").strip().lower()
     patient_value = str(patient_gender or "").strip().lower()
@@ -128,10 +155,11 @@ def _load_reference_ranges(
     Select one applicable active reference range per parameter.
 
     Priority:
-      1. Match the patient's gender and age.
-      2. Prefer gender-specific ranges over general ranges.
+      1. Match patient's gender and age.
+      2. Prefer gender-specific ranges.
       3. Prefer the narrowest applicable age interval.
     """
+
     selected = {
         parameter_id: None
         for parameter_id in parameter_ids
@@ -168,6 +196,7 @@ def _load_reference_ranges(
     }
 
     for row in rows:
+
         parameter_id = row["parameter_id"]
         range_gender = row["gender"]
         age_from = row["age_from"]
@@ -191,15 +220,14 @@ def _load_reference_ranges(
             age_unit,
         )
 
-        # If the patient has an age, enforce the configured boundaries.
         if age_value is not None:
+
             if age_from is not None and age_value < float(age_from):
                 continue
 
             if age_to is not None and age_value > float(age_to):
                 continue
 
-        # If age is unknown, do not choose an age-restricted range.
         elif age_from is not None or age_to is not None:
             continue
 
@@ -212,7 +240,6 @@ def _load_reference_ranges(
         if not range_text:
             continue
 
-        # Prefer narrower intervals when both age boundaries exist.
         if age_from is not None and age_to is not None:
             age_span = float(age_to) - float(age_from)
         else:
@@ -226,11 +253,13 @@ def _load_reference_ranges(
                 lower_value,
                 upper_value,
                 interpretation,
+                reference_text,
             )
         )
 
-    # Choose the single best applicable range.
+    # Select the best matching range.
     for parameter_id, options in candidates.items():
+
         if not options:
             continue
 
@@ -247,7 +276,8 @@ def _load_reference_ranges(
             "text": best[2],
             "lower_value": best[3],
             "upper_value": best[4],
-            "interpretation": best[5],
+            "interpretation": best[5] or "",
+            "reference_text": best[6] or "",
         }
 
     return selected
@@ -259,6 +289,7 @@ def _load_parameter_dictionary_id(
     component_settings,
 ):
     """Resolve a parameter's dictionary ID from explicit settings."""
+
     dictionary_id = component_settings.get(
         f"dictionary_id_{parameter_id}"
     )
@@ -272,6 +303,7 @@ def _load_parameter_dictionary_id(
     )
 
     if isinstance(parameter_dictionaries, dict):
+
         dictionary_id = parameter_dictionaries.get(
             str(parameter_id)
         )
@@ -286,6 +318,7 @@ def _load_parameter_dictionary_id(
 
 def _safe_load_dictionary_values(cursor, dictionary_id):
     """Load dictionary values safely."""
+
     if dictionary_id in (None, ""):
         return []
 
@@ -310,17 +343,15 @@ def load_component(
     patient_gender=None,
 ):
     """
-    Load a report component and select reference ranges for this patient.
+    Load a report component and select reference ranges for the patient.
 
     Expected component row:
         DictCursor mapping with id, component_name,
         component_type, and component_content keys.
     """
-    if not comp or len(comp) < 4:
-        raise ValueError(
-            "load_component expected a component row with at least "
-            "(id, component_name, component_type, component_content)"
-        )
+
+    if not comp:
+        raise ValueError("load_component received an empty component")
 
     component_id = comp["id"]
     component_name = comp["component_name"]
@@ -343,13 +374,14 @@ def load_component(
         )
 
         for setting_row in cursor.fetchall() or []:
+
             setting_key = setting_row["setting_key"]
             setting_value = setting_row["setting_value"]
 
             if setting_key:
                 component_settings.setdefault(
                     str(setting_key),
-                    setting_value
+                    setting_value,
                 )
 
     except Exception as exc:
@@ -376,6 +408,7 @@ def load_component(
     )
 
     if component_dictionary_id:
+
         dictionary_values = _safe_load_dictionary_values(
             cursor,
             component_dictionary_id,
@@ -414,7 +447,7 @@ def load_component(
         (component_id,),
     )
 
-    rows = cursor.fetchall()
+    rows = cursor.fetchall() or []
 
     if not rows:
         return component_data
@@ -432,18 +465,24 @@ def load_component(
     )
 
     for row in rows:
+
         parameter_id = row["id"]
+
         parameter_code = row["parameter_code"]
         display_name = row["display_name"]
         short_name = row["short_name"]
         unit = row["unit"]
+
         formula_id = row["formula_id"]
         formula_expression = row["formula_expression"]
+
         decimal_places = row["decimal_places"]
         data_type = row["data_type"]
         reference_type = row["reference_type"]
+
         min_range = row["min_range"]
         max_range = row["max_range"]
+
         default_value = row["default_value"]
         editable = row["editable"]
         optional_field = row["optional_field"]
@@ -469,33 +508,65 @@ def load_component(
         else:
             input_type = "numeric"
 
-        # Use the selected patient-specific range first.
-        selected_reference = reference_ranges.get(
-            parameter_id
-        )
+        # Select patient-specific reference range.
+        selected_reference = reference_ranges.get(parameter_id)
 
         if selected_reference:
-            reference_range = selected_reference["text"]
 
-        elif min_range is not None and max_range is not None:
             reference_range = (
-                f"{_format_number(min_range)} - "
-                f"{_format_number(max_range)}"
+                selected_reference.get("text") or ""
             )
 
-        elif min_range is not None:
-            reference_range = f">= {_format_number(min_range)}"
+            reference_text = (
+                selected_reference.get("reference_text")
+                or selected_reference.get("text")
+                or ""
+            )
 
-        elif max_range is not None:
-            reference_range = f"<= {_format_number(max_range)}"
+            reference_lower = selected_reference.get(
+                "lower_value"
+            )
+
+            reference_upper = selected_reference.get(
+                "upper_value"
+            )
+
+            interpretation = (
+                selected_reference.get("interpretation") or ""
+            )
 
         else:
-            reference_range = ""
+
+            reference_text = ""
+
+            if min_range is not None and max_range is not None:
+                reference_range = (
+                    f"{_format_number(min_range)} - "
+                    f"{_format_number(max_range)}"
+                )
+
+            elif min_range is not None:
+                reference_range = (
+                    f">= {_format_number(min_range)}"
+                )
+
+            elif max_range is not None:
+                reference_range = (
+                    f"<= {_format_number(max_range)}"
+                )
+
+            else:
+                reference_range = ""
+
+            reference_lower = min_range
+            reference_upper = max_range
+            interpretation = ""
 
         # Parameter-level dictionary options.
         dropdown_options = []
 
         if input_type == "dropdown":
+
             dictionary_id = _load_parameter_dictionary_id(
                 cursor,
                 parameter_id,
@@ -503,6 +574,7 @@ def load_component(
             )
 
             if dictionary_id:
+
                 dropdown_options = _safe_load_dictionary_values(
                     cursor,
                     dictionary_id,
@@ -511,56 +583,60 @@ def load_component(
         parameter_data = {
             "id": parameter_id,
             "parameter_id": parameter_id,
+
             "code": parameter_code or "",
             "parameter_code": parameter_code or "",
+
             "name": display_name or "",
             "display_name": display_name or "",
             "short_name": short_name or "",
+
             "unit": unit or "",
+
             "input_type": input_type,
             "data_type": data_type,
+
             "reference_type": reference_type,
             "reference_range": reference_range,
+            "reference_text": reference_text,
 
-            # Keep numeric bounds available for result interpretation.
-            "reference_lower": (
-                selected_reference["lower_value"]
-                if selected_reference
-                else min_range
-            ),
-            "reference_upper": (
-                selected_reference["upper_value"]
-                if selected_reference
-                else max_range
-            ),
-            "reference_interpretation": (
-                selected_reference["interpretation"]
-                if selected_reference
-                else ""
-            ),
+            # Numeric reference limits.
+            "reference_lower": reference_lower,
+            "reference_upper": reference_upper,
+
+            # Both keys are retained for compatibility.
+            "interpretation": interpretation,
+            "reference_interpretation": interpretation,
 
             "formula_id": formula_id,
             "formula_expression": formula_expression or "",
+
             "decimal_places": (
                 decimal_places
                 if decimal_places is not None
                 else 2
             ),
+
             "formula_decimal_places": (
                 decimal_places
                 if decimal_places is not None
                 else 2
             ),
+
             "default_value": (
                 default_value
                 if default_value is not None
                 else ""
             ),
+
             "editable": editable,
             "optional_field": optional_field,
             "display_order": display_order,
+
             "dropdown_options": dropdown_options,
+
             "result": None,
+            "status": None,
         }
 
         component_data["parameters"].append(
@@ -568,4 +644,3 @@ def load_component(
         )
 
     return component_data
-

@@ -121,13 +121,65 @@ button:hover {
             <input type="hidden" name="sample_type" value="{{ test.sample_type }}">
             <input type="text" value="{{ test.sample_type }}" disabled>
         {% else %}
-            <select name="sample_type">
-                <option value="Blood" {% if test.sample_type=="Blood" %}selected{% endif %}>Blood</option>
-                <option value="Urine" {% if test.sample_type=="Urine" %}selected{% endif %}>Urine</option>
-                <option value="Serum" {% if test.sample_type=="Serum" %}selected{% endif %}>Serum</option>
-                <option value="Plasma" {% if test.sample_type=="Plasma" %}selected{% endif %}>Plasma</option>
-            </select>
-        {% endif %}
+           <label>Sample Type</label>
+
+{% if is_global_test and session.role != 'Developer' %}
+
+    <input type="hidden"
+           name="sample_type"
+           value="{{ test.sample_type }}">
+
+    <input type="text"
+           value="{{ test.sample_type }}"
+           disabled>
+
+{% else %}
+
+    <select name="sample_type" required>
+
+        <option value="Blood"
+            {% if test.sample_type == "Blood" %}selected{% endif %}>
+            Blood
+        </option>
+
+        <option value="Serum"
+            {% if test.sample_type == "Serum" %}selected{% endif %}>
+            Serum
+        </option>
+
+        <option value="Serum & Plasma"
+            {% if test.sample_type == "Serum & Plasma" %}selected{% endif %}>
+            Serum & Plasma
+        </option>
+
+        <option value="Plasma"
+            {% if test.sample_type == "Plasma" %}selected{% endif %}>
+            Plasma
+        </option>
+
+        <option value="Urine"
+            {% if test.sample_type == "Urine" %}selected{% endif %}>
+            Urine
+        </option>
+
+        <option value="Stool"
+            {% if test.sample_type == "Stool" %}selected{% endif %}>
+            Stool
+        </option>
+
+        <option value="Whole Blood"
+            {% if test.sample_type == "Whole Blood" %}selected{% endif %}>
+            Whole Blood
+        </option>
+
+        <option value="CSF"
+            {% if test.sample_type == "CSF" %}selected{% endif %}>
+            CSF
+        </option>
+
+    </select>
+
+{% endif %}
 
         <label>Report Time</label>
         {% if is_global_test and session.role != 'Developer' %}

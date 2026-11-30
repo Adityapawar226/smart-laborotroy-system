@@ -114,45 +114,49 @@
 
                     <label>Sample Type</label>
 
-                    <select name="sample_type" class="form-select">
+<select name="sample_type" class="form-select" required>
 
-                        <option
-                            value="Blood"
-                            {% if edit_mode and test.sample_type == "Blood" %}selected{% endif %}>
-                            Blood
-                        </option>
+    <option value="Blood"
+        {% if edit_mode and test.sample_type == "Blood" %}selected{% endif %}>
+        Blood
+    </option>
 
-                        <option
-                            value="Serum"
-                            {% if edit_mode and test.sample_type == "Serum" %}selected{% endif %}>
-                            Serum
-                        </option>
+    <option value="Serum"
+        {% if edit_mode and test.sample_type == "Serum" %}selected{% endif %}>
+        Serum
+    </option>
 
-                        <option
-                            value="Plasma"
-                            {% if edit_mode and test.sample_type == "Plasma" %}selected{% endif %}>
-                            Plasma
-                        </option>
+    <option value="Serum & Plasma"
+        {% if edit_mode and test.sample_type == "Serum & Plasma" %}selected{% endif %}>
+        Serum & Plasma
+    </option>
 
-                        <option
-                            value="Urine"
-                            {% if edit_mode and test.sample_type == "Urine" %}selected{% endif %}>
-                            Urine
-                        </option>
+    <option value="Plasma"
+        {% if edit_mode and test.sample_type == "Plasma" %}selected{% endif %}>
+        Plasma
+    </option>
 
-                        <option
-                            value="Whole Blood"
-                            {% if edit_mode and test.sample_type == "Whole Blood" %}selected{% endif %}>
-                            Whole Blood
-                        </option>
+    <option value="Urine"
+        {% if edit_mode and test.sample_type == "Urine" %}selected{% endif %}>
+        Urine
+    </option>
 
-                        <option
-                            value="CSF"
-                            {% if edit_mode and test.sample_type == "CSF" %}selected{% endif %}>
-                            CSF
-                        </option>
+    <option value="Stool"
+        {% if edit_mode and test.sample_type == "Stool" %}selected{% endif %}>
+        Stool
+    </option>
 
-                    </select>
+    <option value="Whole Blood"
+        {% if edit_mode and test.sample_type == "Whole Blood" %}selected{% endif %}>
+        Whole Blood
+    </option>
+
+    <option value="CSF"
+        {% if edit_mode and test.sample_type == "CSF" %}selected{% endif %}>
+        CSF
+    </option>
+
+</select>
 
                 </div>
 

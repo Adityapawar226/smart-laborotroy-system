@@ -1665,48 +1665,66 @@ def toggle_test_status(test_id):
     "/edit-test/<int:test_id>",
     methods=["GET", "POST"]
 )
+@test_builder_bp.route(
+    "/edit-test/<int:test_id>",
+    methods=["GET", "POST"]
+)
 def edit_test(test_id):
 
-    if "lab_id" not in session:
+    # ======================================================
+    # STEP 1: AUTHENTICATION
+    # ======================================================
+
+    user_role = session.get("role")
+    lab_code = session.get("lab_id")
+
+    if not user_role:
+        return redirect(url_for("login"))
+
+    is_developer = user_role == "Developer"
+
+    # Developer does not require lab_id.
+    if not is_developer and not lab_code:
         return redirect(url_for("login"))
 
     db = get_db()
     cursor = db.cursor(pymysql.cursors.DictCursor)
 
     try:
-        # --------------------------------------------------
-        # STEP 1: Identify the logged-in laboratory
-        # --------------------------------------------------
 
-        lab_code = session.get("lab_id")
-        user_role = session.get("role")
+        # ==================================================
+        # STEP 2: GET NUMERIC LAB ID
+        # ==================================================
 
-        cursor.execute(
-            """
-            SELECT id, lab_id
-            FROM laboratories
-            WHERE lab_id = %s
-            """,
-            (lab_code,)
-        )
+        numeric_lab_id = None
 
-        lab_row = cursor.fetchone()
+        if not is_developer:
 
-        if not lab_row:
-            flash(
-                "Laboratory not found. Please log in again.",
-                "danger"
-            )
-            return redirect(url_for("login"))
+            cursor.execute("""
+                SELECT id, lab_id
+                FROM laboratories
+                WHERE lab_id = %s
+                LIMIT 1
+            """, (lab_code,))
 
-        numeric_lab_id = lab_row["id"]
+            lab_row = cursor.fetchone()
 
-        # --------------------------------------------------
-        # STEP 2: Fetch the test
-        # --------------------------------------------------
+            if not lab_row:
 
-        cursor.execute(
-            """
+                flash(
+                    "Laboratory not found. Please log in again.",
+                    "danger"
+                )
+
+                return redirect(url_for("login"))
+
+            numeric_lab_id = lab_row["id"]
+
+        # ==================================================
+        # STEP 3: FETCH TEST WITH ACCESS CONTROL
+        # ==================================================
+
+        cursor.execute("""
             SELECT *
             FROM tests
             WHERE id = %s
@@ -1715,118 +1733,125 @@ def edit_test(test_id):
                     OR lab_id = %s
                     OR lab_id IS NULL
               )
-            """,
-            (
-                test_id,
-                user_role,
-                numeric_lab_id
-            )
-        )
+            LIMIT 1
+        """, (
+            test_id,
+            user_role,
+            lab_code
+        ))
 
         test = cursor.fetchone()
 
         if not test:
+
             flash(
                 "Test not found or access denied.",
                 "danger"
             )
+
             return redirect(
                 url_for("test_builder.department_list")
             )
 
-        # --------------------------------------------------
-        # STEP 3: Determine edit permissions
-        # --------------------------------------------------
+        # ==================================================
+        # STEP 4: DETERMINE EDIT PERMISSIONS
+        # ==================================================
 
-        is_developer = user_role == "Developer"
         is_global = test.get("lab_id") is None
 
-        # Non-Developer users can change only the price
-        # of global tests.
+        # Laboratory users can only change the price
+        # of Developer-created global tests.
+
         price_only_mode = (
             not is_developer
             and is_global
         )
 
-        # --------------------------------------------------
-        # STEP 4: Handle laboratory-specific price override
-        # --------------------------------------------------
+        # ==================================================
+        # STEP 5: LABORATORY PRICE OVERRIDE
+        # ==================================================
 
         if price_only_mode:
 
-            cursor.execute(
-                """
+            cursor.execute("""
                 CREATE TABLE IF NOT EXISTS lab_test_overrides (
+
                     id BIGINT AUTO_INCREMENT PRIMARY KEY,
+
                     lab_id BIGINT NOT NULL,
+
                     test_id BIGINT NOT NULL,
+
                     price DECIMAL(12,2) NOT NULL,
+
                     updated_at TIMESTAMP
                         DEFAULT CURRENT_TIMESTAMP
                         ON UPDATE CURRENT_TIMESTAMP,
+
                     UNIQUE KEY uq_lab_test_override
                         (lab_id, test_id),
+
                     INDEX idx_lab_test_override_test
                         (test_id)
-                )
-                """
-            )
 
-            # Retrieve this laboratory's existing override.
-            cursor.execute(
-                """
+                )
+            """)
+
+            # Fetch existing laboratory price.
+
+            cursor.execute("""
                 SELECT price
                 FROM lab_test_overrides
                 WHERE lab_id = %s
                   AND test_id = %s
-                """,
-                (
-                    numeric_lab_id,
-                    test_id
-                )
-            )
+                LIMIT 1
+            """, (
+                numeric_lab_id,
+                test_id
+            ))
 
             override = cursor.fetchone()
 
-            # Preserve the original master price.
+            # Preserve original Developer price.
+
             test["master_price"] = test["price"]
 
-            # Display the laboratory-specific price if available.
             if override:
+
                 test["price"] = override["price"]
 
-        # --------------------------------------------------
-        # STEP 5: Fetch department information
-        # --------------------------------------------------
+        # ==================================================
+        # STEP 6: FETCH DEPARTMENT
+        # ==================================================
 
-        cursor.execute(
-            """
+        cursor.execute("""
             SELECT *
             FROM departments
             WHERE id = %s
-            """,
-            (test["department_id"],)
-        )
+            LIMIT 1
+        """, (test["department_id"],))
 
         department = cursor.fetchone()
 
         if not department:
+
             flash(
                 "Department information not found.",
                 "danger"
             )
+
             return redirect(
                 url_for("test_builder.department_list")
             )
 
-        # --------------------------------------------------
-        # STEP 6: Handle POST request
-        # --------------------------------------------------
+        # ==================================================
+        # STEP 7: HANDLE FORM SUBMISSION
+        # ==================================================
 
         if request.method == "POST":
 
             # ==============================================
-            # CASE A: Global test - update price override only
+            # CASE A: LABORATORY EDITING GLOBAL TEST PRICE
             # ==============================================
 
             if price_only_mode:
@@ -1836,15 +1861,14 @@ def edit_test(test_id):
                 ).strip()
 
                 try:
+
                     price = Decimal(raw_price)
 
                     if (
                         not price.is_finite()
                         or price < 0
                     ):
-                        raise ValueError(
-                            "Invalid price"
-                        )
+                        raise ValueError("Invalid price")
 
                 except Exception:
 
@@ -1862,22 +1886,23 @@ def edit_test(test_id):
                         price_only_mode=True
                     )
 
-                # Save only the current laboratory's override.
-                # Do not modify the global tests table.
-                cursor.execute(
-                    """
+                # Save laboratory-specific price.
+                # Never modify the global test price.
+
+                cursor.execute("""
                     INSERT INTO lab_test_overrides
                         (lab_id, test_id, price)
+
                     VALUES (%s, %s, %s)
+
                     ON DUPLICATE KEY UPDATE
                         price = VALUES(price)
-                    """,
-                    (
-                        numeric_lab_id,
-                        test_id,
-                        price
-                    )
-                )
+
+                """, (
+                    numeric_lab_id,
+                    test_id,
+                    price
+                ))
 
                 db.commit()
 
@@ -1888,7 +1913,7 @@ def edit_test(test_id):
                 )
 
             # ==============================================
-            # CASE B: Developer or laboratory-owned test
+            # CASE B: DEVELOPER OR LAB-OWNED TEST
             # ==============================================
 
             else:
@@ -1917,7 +1942,12 @@ def edit_test(test_id):
                     request.form.get("price") or ""
                 ).strip()
 
+                # ------------------------------------------
+                # VALIDATION
+                # ------------------------------------------
+
                 if not test_name or not short_name:
+
                     flash(
                         "Test name and short name are required.",
                         "danger"
@@ -1933,15 +1963,14 @@ def edit_test(test_id):
                     )
 
                 try:
+
                     price = Decimal(raw_price)
 
                     if (
                         not price.is_finite()
                         or price < 0
                     ):
-                        raise ValueError(
-                            "Invalid price"
-                        )
+                        raise ValueError("Invalid price")
 
                 except Exception:
 
@@ -1959,11 +1988,13 @@ def edit_test(test_id):
                         price_only_mode=False
                     )
 
-                # Restrict updates to the Developer or
-                # the laboratory that owns the test.
-                cursor.execute(
-                    """
+                # ------------------------------------------
+                # UPDATE TEST
+                # ------------------------------------------
+
+                cursor.execute("""
                     UPDATE tests
+
                     SET
                         test_name = %s,
                         short_name = %s,
@@ -1971,40 +2002,30 @@ def edit_test(test_id):
                         sample_type = %s,
                         report_time = %s,
                         description = %s
+
                     WHERE id = %s
+
                       AND (
                             %s = 'Developer'
                             OR lab_id = %s
                       )
-                    """,
-                    (
-                        test_name,
-                        short_name,
-                        price,
-                        sample_type,
-                        report_time,
-                        description,
-                        test_id,
-                        user_role,
-                        numeric_lab_id
-                    )
-                )
 
-                if cursor.rowcount == 0:
-                    db.rollback()
+                """, (
+                    test_name,
+                    short_name,
+                    price,
+                    sample_type,
+                    report_time,
+                    description,
+                    test_id,
+                    user_role,
+                    lab_code
+                ))
 
-                    flash(
-                        "Test could not be updated. "
-                        "Please verify your permissions.",
-                        "danger"
-                    )
-
-                    return redirect(
-                        url_for(
-                            "test_builder.department_tests",
-                            department_id=test["department_id"]
-                        )
-                    )
+                # The initial SELECT already verified access.
+                # Do not treat rowcount=0 as an authorization
+                # failure: MySQL returns zero if values
+                # were submitted without any actual changes.
 
                 db.commit()
 
@@ -2013,9 +2034,9 @@ def edit_test(test_id):
                     "success"
                 )
 
-            # --------------------------------------------------
-            # STEP 7: Redirect after successful save
-            # --------------------------------------------------
+            # ==============================================
+            # STEP 8: REDIRECT AFTER SUCCESS
+            # ==============================================
 
             return redirect(
                 url_for(
@@ -2024,9 +2045,9 @@ def edit_test(test_id):
                 )
             )
 
-        # --------------------------------------------------
-        # STEP 8: Display the edit form
-        # --------------------------------------------------
+        # ==================================================
+        # STEP 9: DISPLAY EDIT FORM
+        # ==================================================
 
         return render_template(
             "test_builder/test_form.html",
@@ -2038,10 +2059,18 @@ def edit_test(test_id):
         )
 
     except Exception:
+
         db.rollback()
+
+        current_app.logger.exception(
+            "Error editing test | Test ID=%s",
+            test_id
+        )
+
         raise
 
     finally:
+
         cursor.close()
         db.close()
 

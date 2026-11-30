@@ -8,7 +8,7 @@
     <title>{{ patient.name|replace(" ", "_") }}_Report</title>
 
     <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/view_report.css') }}?v=20261128e">
+          href="{{ url_for('static', filename='css/view_report.css') }}?v=20261129f">
 
     <style>
         .report-description-block {
@@ -356,7 +356,26 @@
                                     </div>
                                     {% endif %}
 
-                                    {% set table_state = namespace(header_shown=false) %}
+                                    {# Column heading: shown ONCE, before all components of the section #}
+                                    {% set head_state = namespace(any=false) %}
+                                    {% for component in section.components %}
+                                        {% if component.component_type in ["parameter", "parameter_table", "formula"] and component.parameters %}
+                                            {% set head_state.any = true %}
+                                        {% endif %}
+                                    {% endfor %}
+
+                                    {% if head_state.any %}
+                                    <table class="report-table report-colhead">
+                                        <thead>
+                                            <tr>
+                                                <th class="parameter-column">Parameter</th>
+                                                <th class="result-column">Result</th>
+                                                <th class="unit-column">Unit</th>
+                                                <th class="reference-column">Reference Range</th>
+                                            </tr>
+                                        </thead>
+                                    </table>
+                                    {% endif %}
 
                                     {% for component in section.components %}
 
@@ -374,9 +393,11 @@
                                         {% if component.component_type == "paragraph"
                                               and component.component_content %}
 
-                                        <div class="report-paragraph">
-                                            {{ component.component_content }}
-                                        </div>
+                                        {# One block per typed line, in the order entered (so "1) ...", "2) ..." stay on separate lines) #}
+                                        {% set para_text = component.component_content|string|replace('\r\n', '\n')|replace('\r', '\n') %}
+                                        {% for para_line in para_text.split('\n') if para_line.strip() %}
+                                        <div class="report-paragraph report-line{% if loop.last %} report-line-last{% endif %}">{{ para_line.strip() }}</div>
+                                        {% endfor %}
 
                                         {% endif %}
 
@@ -390,32 +411,6 @@
                                             {% if component.parameters %}
 
                                             <table class="report-table">
-
-                                                {% if not table_state.header_shown %}
-
-                                                <thead>
-                                                    <tr>
-                                                        <th class="parameter-column">
-                                                            Parameter
-                                                        </th>
-
-                                                        <th class="result-column">
-                                                            Result
-                                                        </th>
-
-                                                        <th class="unit-column">
-                                                            Unit
-                                                        </th>
-
-                                                        <th class="reference-column">
-                                                            Reference Range
-                                                        </th>
-                                                    </tr>
-                                                </thead>
-
-                                                {% set table_state.header_shown = true %}
-
-                                                {% endif %}
 
                                                 <tbody>
 
@@ -433,10 +428,7 @@
 
                                                             <!-- RESULT: TEXT-ONLY HIGHLIGHT -->
                                                             <td class="result-cell{% if parameter.status == 'normal' %} status-normal{% elif parameter.status in ['high', 'low', 'borderline', 'out_of_range', 'invalid'] %} status-high{% endif %}">
-
-                                                                {{ parameter.result }}
-
-                                                            </td>
+{% if parameter.status == 'high' %}<span class="result-arrow result-arrow-high" title="High">&#8593;</span>{% elif parameter.status == 'low' %}<span class="result-arrow result-arrow-low" title="Low">&#8595;</span>{% endif %}{{ parameter.result }}</td>
 
                                                             <!-- UNIT -->
                                                             <td>
@@ -444,9 +436,7 @@
                                                             </td>
 
                                                             <!-- REFERENCE RANGE -->
-                                                            <td class="reference-range-cell">
-                                                                {{ parameter.reference_text or parameter.reference_range or '-' }}
-                                                            </td>
+                                                            <td class="reference-range-cell">{{ parameter.reference_text or parameter.reference_range or '-' }}</td>
 
                                                         </tr>
 
@@ -456,15 +446,7 @@
 
                                                         <tr class="interpretation-row">
 
-                                                            <td colspan="4">
-
-                                                                <strong>
-                                                                    Interpretation:
-                                                                </strong>
-
-                                                                {{ parameter.interpretation }}
-
-                                                            </td>
+                                                            <td colspan="4"><strong>Interpretation:</strong> {{ parameter.interpretation }}</td>
 
                                                         </tr>
 
@@ -647,15 +629,22 @@
         Array.prototype.forEach.call(tables, function (t, testIndex) {
             if (testIndex > 0) atoms.push({ kind: 'break' });
 
-            var testHeader = t.querySelector('.test-content .report-table thead');
+            var testHeader = null;   // the column heading is now its own block (.report-colhead)
 
             var start = t.querySelector('.test-start');
             if (start) atoms.push({ kind: 'block', node: start, keep: true, ts: start });
 
             var sections = t.querySelectorAll('.test-content > .section-block');
             Array.prototype.forEach.call(sections, function (sec) {
+                var secHead = null;   // this section's column-heading block
                 Array.prototype.forEach.call(sec.children, function (ch) {
                     if (ch.classList.contains('section-title')) return;
+
+                    if (ch.classList.contains('report-colhead')) {
+                        secHead = ch;
+                        atoms.push({ kind: 'block', node: ch, keep: true, ts: start, ch: ch, isHead: true });
+                        return;
+                    }
 
                     if (ch.tagName === 'TABLE' && ch.classList.contains('report-table')) {
                         var body = ch.tBodies[0];
@@ -667,7 +656,7 @@
                             if (attached && group) {
                                 group.rows.push(r);
                             } else {
-                                group = { kind: 'rows', table: ch, rows: [r], testHeader: testHeader, ts: start };
+                                group = { kind: 'rows', table: ch, rows: [r], testHeader: testHeader, ts: start, ch: secHead };
                                 atoms.push(group);
                             }
                         });
@@ -676,7 +665,8 @@
                             kind: 'block',
                             node: ch,
                             keep: ch.classList.contains('report-heading'),
-                            ts: start
+                            ts: start,
+                            ch: secHead
                         });
                     }
                 });
@@ -763,27 +753,38 @@
 
             // Does not fit: move it (and any heading that must stay with it) to a new page.
             cur.pop();
-            var carry = [];
-            while (cur.length > 1 && cur[cur.length - 1].keep) carry.unshift(cur.pop());
 
-            var onlyLead = cur.every(function (x) { return x.lead || (x.kind === 'block' && x.node === a.ts); });
+            // A page holding only the patient block / column heading is "empty":
+            // if the atom cannot fit even there, let the sheet grow rather than loop.
+            var onlyLead = cur.every(function (x) {
+                return x.lead || x.isHead || (x.kind === 'block' && x.node === a.ts);
+            });
             if (onlyLead) {
-                // Alone on an empty page (patient block only) and still too tall: let this sheet grow.
                 cur.push(a);
                 draw(cur);
                 sheet.classList.add('sheet-grow');
                 return;
             }
 
+            var carry = [];
+            while (cur.length > 1 && cur[cur.length - 1].keep) carry.unshift(cur.pop());
+
             draw(cur);            // finish the current page without the moved atoms
             newSheet();
             cur = carry.concat([a]);
-            // Continuation page: repeat the patient details + test title, as on page 1.
-            var first = cur[0];
-            var startsWithPatient = first.kind === 'block' && first.node === a.ts;
-            if (a.ts && !startsWithPatient) {
-                cur.unshift({ kind: 'block', node: a.ts, keep: true, lead: true, ts: a.ts });
-            }
+
+            // Continuation page: repeat patient details + test title, then the column
+            // heading, exactly as on page 1.
+            var leads = [];
+            var hasStart = cur.some(function (x) { return x.kind === 'block' && x.node === a.ts; });
+            if (a.ts && !hasStart) leads.push({ kind: 'block', node: a.ts, keep: true, lead: true, ts: a.ts });
+            var hasHead = cur.some(function (x) { return x.isHead && x.node === a.ch; });
+            // The column heading only means something above table rows or Sample-Type-style
+            // rows; plain headings/paragraph text on a continuation page do not need it.
+            var wantsHead = a.kind === 'rows' || (a.node && a.node.classList &&
+                (a.node.classList.contains('dictionary-result') || a.node.classList.contains('dropdown-section')));
+            if (a.ch && !hasHead && wantsHead) leads.push({ kind: 'block', node: a.ch, keep: true, lead: true, isHead: true, ts: a.ts, ch: a.ch });
+            cur = leads.concat(cur);
             draw(cur);
             if (overflows()) sheet.classList.add('sheet-grow');
         });

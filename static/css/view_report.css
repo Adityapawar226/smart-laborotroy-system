@@ -497,6 +497,22 @@ body.show-hf .toggleable-footer {
     font-size: 12.5px !important;
 }
 
+.report-colhead { margin-bottom: 1mm !important; }
+
+/* High / low arrow shown just left of an abnormal result. It hangs into the space
+   before the Result column, so the numbers stay aligned with the normal rows. */
+.result-arrow {
+    display: inline-block;
+    width: 3.6mm;
+    margin-left: -3.6mm;
+    text-align: center;
+    font-weight: 900;
+    font-size: 1.45em;
+    line-height: 0;
+    vertical-align: -0.12em;
+    -webkit-text-stroke: 0.4px currentColor;
+    color: #e0435f;
+}
 .report-table th { padding: 1.4mm 1.5mm !important; }
 .report-table td { padding: 1mm 1.5mm !important; }
 .reference-range-cell { font-size: 12px !important; }
@@ -512,8 +528,36 @@ body.show-hf .toggleable-footer {
 .report-table.dropdown-table tbody tr > td:nth-child(2) { width: 60% !important; }
 
 .dictionary-result { margin: 1.5mm 0 !important; padding: 1mm 0 !important; font-size: 14px !important; }
+
+/* Dictionary rows (Sample Type, Interpretation, Method ...) use the SAME column grid as the
+   result table: label under "Parameter", value starting exactly at the "Result" column
+   (table columns are 40% / 15% / 17% / 28%, cells padded 1.5mm). */
+.dictionary-result {
+    display: flex !important;
+    align-items: baseline !important;
+}
+
+.dictionary-result-label {
+    display: block !important;
+    flex: 0 0 calc(40% + 1.5mm) !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+    padding-left: 1.5mm !important;
+    overflow-wrap: anywhere;
+}
+
+.dictionary-result-value {
+    display: block !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    overflow-wrap: anywhere;
+}
 .report-heading { font-size: 14.5px !important; }
 .report-paragraph { margin: 1.5mm 0 2mm !important; font-size: 13.5px !important; }
+
+/* Paragraph text entered line by line: each line is its own row (see view_report.html) */
+.report-line { margin: 0 0 0.8mm !important; line-height: 1.45 !important; }
+.report-line-last { margin-bottom: 2mm !important; }
 .section-description { font-size: 13.5px !important; }
 .report-description-block { margin: 3mm 0 !important; padding: 2mm !important; }
 .report-description-title { font-size: 14px !important; }

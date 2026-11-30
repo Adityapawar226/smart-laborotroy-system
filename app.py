@@ -3,7 +3,7 @@ from dotenv import load_dotenv
 from flask import Flask, render_template, request, redirect, url_for, session, flash, jsonify
 import time
 import json
-
+import pymysql
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
 from werkzeug.utils import secure_filename
@@ -5004,7 +5004,7 @@ def billing():
 
         db = get_db()
 
-        cursor = db.cursor(dictionary=True)
+        cursor = db.cursor(pymysql.cursors.DictCursor)
 
         # ==========================================
         # FETCH BILLING RECORDS

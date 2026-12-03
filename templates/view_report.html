@@ -94,6 +94,46 @@
 .result-cell.status-invalid {
     color: #dc3545 !important;
     font-weight: 700;
+}/* CUSTOM TABLE REPORT - isolated styles */
+.custom-report-table-wrapper {
+    width: 100%;
+    margin: 8px 0 14px;
+    break-inside: auto;
+    page-break-inside: auto;
+}
+
+.custom-result-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: auto;
+    margin: 0 0 10px;
+}
+
+.custom-result-table th,
+.custom-result-table td {
+    border: 1px solid #333;
+    padding: 6px 8px;
+    font-size: 12px;
+    text-align: left;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+}
+
+.custom-result-table th {
+    font-weight: 700;
+    background: #f2f2f2;
+}
+
+.custom-result-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+}
+
+@media print {
+    .custom-result-table th {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
 }
 
     </style>
@@ -483,7 +523,86 @@
                                         </div>
 
                                         {% endif %}
+<!-- CUSTOM TABLE -->
+{% if component.component_type == "table" %}
 
+    {% set table_config = component.component_settings | default({}, true) %}
+    {% set table_headers = table_config.get("headers", []) %}
+    {% set table_rows = table_config.get("rows", []) %}
+    {% set table_mode = table_config.get("table_mode", "static") %}
+    {% set saved_table_values = component.get("table_values", []) %}
+
+    {% if table_headers and table_rows %}
+
+    <div class="custom-report-table-wrapper">
+
+        {% if table_config.get("title") or component.component_name %}
+        <div class="report-heading">
+            {{ table_config.get("title") or component.component_name }}
+        </div>
+        {% endif %}
+
+        <table class="report-table custom-result-table">
+
+            <thead>
+                <tr>
+                    {% for header in table_headers %}
+                    <th>{{ header }}</th>
+                    {% endfor %}
+                </tr>
+            </thead>
+
+            <tbody>
+
+                {% for row in table_rows %}
+
+                    {% set row_index = loop.index0 %}
+
+                    {% set saved_row = (
+                        saved_table_values[row_index]
+                        if saved_table_values
+                        and saved_table_values|length > row_index
+                        else []
+                    ) %}
+
+                    <tr>
+
+                        {% for cell in row %}
+
+                            {% set column_index = loop.index0 %}
+
+                            <td>
+
+                                {% if table_mode == "dynamic"
+                                      and column_index > 0
+                                      and saved_row|length > column_index
+                                      and saved_row[column_index] is not none %}
+
+                                    {{ saved_row[column_index] }}
+
+                                {% else %}
+
+                                    {{ cell }}
+
+                                {% endif %}
+
+                            </td>
+
+                        {% endfor %}
+
+                    </tr>
+
+                {% endfor %}
+
+            </tbody>
+
+        </table>
+
+    </div>
+
+    {% endif %}
+
+{% endif %}
                                         <!-- DROPDOWN COMPONENT -->
                                         {% if component.component_type == "dropdown" %}
 

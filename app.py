@@ -55,7 +55,8 @@ from modules.result_saver import (
     save_signatories,
     save_manual_results,
     save_formula_results,
-    save_dictionary_results
+    save_dictionary_results,
+    save_custom_table_results
 )
 from modules.signatory_loader import load_signatories
 from modules.formula_handler import (
@@ -230,18 +231,24 @@ def verify_reset_token(token):
         return None
 def send_password_reset_email(recipient_email, username, reset_url):
 
+    import smtplib
+    from email.message import EmailMessage
+
+    logger.info(
+        "Password reset email attempt started | Recipient=%s",
+        recipient_email
+    )
+
     msg = EmailMessage()
 
-    msg["Subject"] = "Smart Laboratory - Password Reset"
+    msg["Subject"] = "Diagnora - Password Reset"
     msg["From"] = app.config["MAIL_FROM"]
     msg["To"] = recipient_email
 
-    msg.set_content(
-        f"""
+    msg.set_content(f"""
 Hello {username},
 
-A password reset was requested for your
-Smart Laboratory Management System account.
+A password reset was requested for your Diagnora account.
 
 Reset your password using this link:
 
@@ -253,21 +260,38 @@ If you did not request this password reset,
 please ignore this message.
 
 Regards,
-Smart Laboratory Management System
-"""
-    )
+Diagnora Team
+""")
 
-    with smtplib.SMTP_SSL(
-        app.config["MAIL_HOST"],
-        app.config["MAIL_PORT"]
-    ) as server:
+    try:
 
-        server.login(
-            app.config["MAIL_USERNAME"],
-            app.config["MAIL_PASSWORD"]
+        with smtplib.SMTP_SSL(
+            app.config["MAIL_HOST"],
+            int(app.config["MAIL_PORT"]),
+            timeout=20
+        ) as server:
+
+            server.login(
+                app.config["MAIL_USERNAME"],
+                app.config["MAIL_PASSWORD"]
+            )
+
+            server.send_message(msg)
+
+        logger.info(
+            "Password reset email sent successfully | Recipient=%s",
+            recipient_email
         )
 
-        server.send_message(msg)
+        return True
+
+    except Exception:
+
+        logger.exception(
+            "Password reset email delivery failed"
+        )
+
+        raise
 
 def login_required(f):
     @wraps(f)
@@ -564,129 +588,139 @@ def login():
 
         cursor.close()
         db.close()
+
 @app.route("/forgot-password", methods=["GET", "POST"])
 def forgot_password():
 
-    if request.method == "POST":
+    if request.method == "GET":
+        return render_template("forgot_password.html")
 
-        lab_id = request.form["lab_id"].strip().upper()
-        username = request.form["username"].strip().lower()
+    db = None
+    cursor = None
+
+    try:
+        # ==========================================
+        # GET FORM DATA
+        # ==========================================
+
+        lab_id = request.form.get("lab_id", "").strip().upper()
+        username = request.form.get("username", "").strip().lower()
+
+        if not lab_id or not username:
+            flash("Please enter Lab ID and Username.", "warning")
+            return redirect(url_for("forgot_password"))
+
+        # ==========================================
+        # DATABASE CONNECTION
+        # ==========================================
 
         db = get_db()
-        cursor = db.cursor()
 
-        try:
+        # Use dictionary cursor for dictionary-based results.
+        cursor = db.cursor(pymysql.cursors.DictCursor)
 
-            # ====================================================
-            # FIND USER + REGISTERED CONTACT DETAILS
-            # ====================================================
+        # ==========================================
+        # FIND ACTIVE USER
+        # ==========================================
 
-            cursor.execute("""
-                SELECT
-                    id AS user_id,
-                    lab_id,
-                    username,
-                    status,
-                    email,
-                    mobile
-                FROM users
-                WHERE lab_id = %s
-                  AND username = %s
-                  AND status = 'Active'
-            """, (
+        cursor.execute("""
+            SELECT
+                id AS user_id,
                 lab_id,
-                username
-            ))
+                username,
+                status,
+                email,
+                mobile
+            FROM users
+            WHERE lab_id = %s
+              AND username = %s
+              AND status = 'Active'
+            LIMIT 1
+        """, (lab_id, username))
 
-            user = cursor.fetchone()
+        user = cursor.fetchone()
 
-            # ====================================================
-            # DO NOT REVEAL WHETHER ACCOUNT EXISTS
-            # ====================================================
+        logger.info(
+            "Forgot password lookup completed | user_found=%s",
+            bool(user)
+        )
 
-            if user:
+        # ==========================================
+        # GENERATE TOKEN AND SEND EMAIL
+        # ==========================================
 
-                email = user.get("email")
-                mobile = user.get("mobile")
+        if user:
 
-                # ------------------------------------------------
-                # Generate secure reset token
-                # ------------------------------------------------
+            email = (user.get("email") or "").strip()
 
-                token = generate_reset_token(
-                    user["user_id"],
-                    user["lab_id"]
+            if email:
+
+                try:
+                    token = generate_reset_token(
+                        user["user_id"],
+                        user["lab_id"]
+                    )
+
+                    reset_url = url_for(
+                        "reset_password",
+                        token=token,
+                        _external=True
+                    )
+
+                    send_password_reset_email(
+                        email,
+                        user["username"],
+                        reset_url
+                    )
+
+                    logger.info(
+                        "Password reset email sending completed."
+                    )
+
+                except Exception:
+                    logger.exception(
+                        "Password reset email sending failed."
+                    )
+
+            else:
+                logger.warning(
+                    "Password reset skipped: registered email is missing."
                 )
 
-                reset_url = url_for(
-                    "reset_password",
-                    token=token,
-                    _external=True
-                )
+            # SMS provider is not configured yet.
+            # Do not send SMS until a provider is configured.
 
-                # =================================================
-                # SEND RESET LINK TO REGISTERED EMAIL
-                # =================================================
+        # ==========================================
+        # SAME RESPONSE FOR SECURITY
+        # ==========================================
 
-                if email:
+        flash(
+            "If the account exists, a password reset link "
+            "has been sent to the registered email.",
+            "info"
+        )
 
-                    try:
+        return redirect(url_for("forgot_password"))
 
-                        send_password_reset_email(
-                            email,
-                            user["username"],
-                            reset_url
-                        )
+    except Exception:
+        logger.exception("Forgot password route failed.")
 
-                        print(
-                            "Password reset email sent successfully."
-                        )
+        flash(
+            "Unable to process your request right now. Please try again later.",
+            "danger"
+        )
 
-                    except Exception as e:
+        return redirect(url_for("forgot_password"))
 
-                        print(
-                            "Email sending failed:",
-                            e
-                        )
+    finally:
 
-                # =================================================
-                # SMS
-                # =================================================
-
-                # SMS provider is not configured yet.
-                # Registered mobile is available in the users table.
-                # Do not send SMS until an SMS provider is configured.
-
-                if mobile:
-                    print("Registered mobile is available.")
-
-            # ====================================================
-            # SAME MESSAGE FOR SECURITY
-            # ====================================================
-
-            flash(
-                "If the account exists, a password reset link "
-                "has been sent to the registered email.",
-                "info"
-            )
-
-            return redirect(
-                url_for("forgot_password")
-            )
-
-        except Exception:
-
-            db.rollback()
-            raise
-
-        finally:
-
+        if cursor:
             cursor.close()
+
+        if db:
             db.close()
 
-    return render_template(
-        "forgot_password.html"
-    )
+
 @app.route(
     "/reset-password/<token>",
     methods=["GET", "POST"]
@@ -3392,15 +3426,21 @@ def reports_management():
                     ) AS tests,
 
                     CASE
-                        WHEN EXISTS (
-                            SELECT 1
-                            FROM test_results tr
-                            WHERE tr.patient_id = p.patient_id
-                              AND tr.lab_id = p.lab_id
-                        )
-                        THEN 'Completed'
-                        ELSE 'Pending'
-                    END AS report_status
+    WHEN EXISTS (
+        SELECT 1
+        FROM test_results tr
+        WHERE tr.patient_id = p.patient_id
+          AND tr.lab_id = p.lab_id
+    )
+    OR EXISTS (
+        SELECT 1
+        FROM report_component_results rcr
+        WHERE rcr.patient_id = p.patient_id
+          AND rcr.lab_id = p.lab_id
+    )
+    THEN 'Completed'
+    ELSE 'Pending'
+END AS report_status
 
                 FROM patients p
 
@@ -3697,6 +3737,12 @@ def enter_results(patient_id):
                 lab_id,
                 request.form
             )
+            save_custom_table_results(
+    cursor,
+    patient_id,
+    lab_id,
+    request.form
+)
             cursor.execute(
     """
     SELECT
@@ -3720,7 +3766,7 @@ def enter_results(patient_id):
             print("Lab:", lab_id)
             print("Rows:", debug_rows)
             print("=" * 60)
-
+         
             # ----------------------------------------------
             # Update report generation date
             # ----------------------------------------------
@@ -4696,20 +4742,21 @@ def edit_report(patient_id):
 @login_required
 @role_required("Developer", "Admin")
 def delete_report(patient_id):
+
     lab_id = session["lab_id"]
 
     db = get_db()
     cursor = db.cursor()
 
     try:
-        # Verify that this patient belongs to the current laboratory.
+        # Verify patient belongs to current laboratory.
         patient = load_patient(cursor, patient_id, lab_id)
 
         if not patient:
             flash("Patient not found.", "danger")
             return redirect(url_for("reports_management"))
 
-        # Delete parameter results for this patient and laboratory.
+        # Delete parameter results.
         cursor.execute(
             """
             DELETE FROM test_results
@@ -4719,17 +4766,39 @@ def delete_report(patient_id):
             (patient_id, lab_id)
         )
 
-        # Delete saved component results if your application stores them
-        # in a separate table. Add that deletion only after confirming
-        # the actual table name and its schema.
+        deleted_parameter_results = cursor.rowcount
+
+        # Delete dictionary and custom component results.
+        cursor.execute(
+            """
+            DELETE FROM report_component_results
+            WHERE patient_id = %s
+              AND lab_id = %s
+            """,
+            (patient_id, lab_id)
+        )
+
+        deleted_component_results = cursor.rowcount
 
         db.commit()
-        flash("Report results deleted successfully.", "success")
+
+        flash(
+            f"Report results deleted successfully. "
+            f"Parameter results: {deleted_parameter_results}, "
+            f"Component results: {deleted_component_results}.",
+            "success"
+        )
 
     except Exception as e:
+
         db.rollback()
+
         print("[DELETE REPORT ERROR]", str(e))
-        flash("Unable to delete report results.", "danger")
+
+        flash(
+            "Unable to delete report results.",
+            "danger"
+        )
 
     finally:
         cursor.close()

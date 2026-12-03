@@ -1,4 +1,53 @@
+import json
+
 from modules.component_loader import calculate_parameter_status
+
+
+def _parse_table_values(saved_value):
+    """
+    Safely parse saved custom table results.
+
+    Expected format:
+        [
+            [None, "+", "+", "-", "-"],
+            [None, "+", "+", "+", "-"]
+        ]
+
+    Returns a list of rows.
+    """
+
+    if saved_value is None or saved_value == "":
+        return []
+
+    # Already parsed JSON
+    if isinstance(saved_value, list):
+        parsed_value = saved_value
+
+    # JSON stored as text in MySQL
+    elif isinstance(saved_value, (str, bytes, bytearray)):
+        try:
+            parsed_value = json.loads(saved_value)
+        except (json.JSONDecodeError, TypeError, UnicodeDecodeError):
+            return []
+
+    else:
+        return []
+
+    if not isinstance(parsed_value, list):
+        return []
+
+    # Validate table rows
+    valid_rows = []
+
+    for row in parsed_value:
+
+        if isinstance(row, list):
+            valid_rows.append(row)
+
+        else:
+            return []
+
+    return valid_rows
 
 
 def merge_results(
@@ -15,12 +64,13 @@ def merge_results(
     3. Preserve interpretations.
     4. Preserve formula configuration.
     5. Do not overwrite configured values with empty saved values.
+    6. Merge custom table results without modifying table configuration.
     """
 
     saved_results = saved_results or {}
     component_results = component_results or {}
 
-    # Normalize dictionary component keys.
+    # Normalize component result keys.
     normalized_component_results = {
         str(key): value
         for key, value in component_results.items()
@@ -53,6 +103,27 @@ def merge_results(
                             str(component_id),
                             "",
                         ) or ""
+                    )
+
+                    continue
+
+                # =========================================
+                # CUSTOM TABLE COMPONENT
+                # =========================================
+
+                if component_type == "table":
+
+                    component_id = component.get(
+                        "component_id",
+                        component.get("id"),
+                    )
+
+                    saved_value = normalized_component_results.get(
+                        str(component_id)
+                    )
+
+                    component["table_values"] = _parse_table_values(
+                        saved_value
                     )
 
                     continue
@@ -100,7 +171,7 @@ def merge_results(
                         saved = saved_results.get(str(parameter_id))
 
                     # No saved result:
-                    # Keep the configured parameter visible.
+                    # Keep configured parameter visible.
                     if not saved:
 
                         parameter.setdefault("result", "")

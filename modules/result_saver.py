@@ -412,26 +412,6 @@ def save_formula_results(
 
 def save_dictionary_results(cursor, patient_id, lab_id, form):
 
-    print("=" * 60)
-    print("[DICTIONARY SAVE STARTED]")
-    print("Patient:", patient_id)
-    print("Lab:", lab_id)
-
-    print(
-        "Dictionary form keys:",
-        [key for key in form if key.startswith("dictionary_component_")]
-    )
-
-    # Delete previous results for this patient and lab.
-    cursor.execute(
-        """
-        DELETE FROM report_component_results
-        WHERE patient_id = %s
-          AND lab_id = %s
-        """,
-        (patient_id, lab_id)
-    )
-
     saved_count = 0
 
     for key in form:
@@ -447,14 +427,24 @@ def save_dictionary_results(cursor, patient_id, lab_id, form):
 
         try:
             component_id = int(component_id_text)
+
         except (ValueError, TypeError):
-            print("[DICTIONARY ERROR] Invalid key:", key)
             continue
 
         value = str(form.get(key, "") or "").strip()
 
+        # Remove only this dictionary component's previous value.
+        cursor.execute(
+            """
+            DELETE FROM report_component_results
+            WHERE patient_id = %s
+              AND lab_id = %s
+              AND component_id = %s
+            """,
+            (patient_id, lab_id, component_id)
+        )
+
         if not value:
-            print("[DICTIONARY EMPTY]", component_id)
             continue
 
         cursor.execute(
@@ -477,13 +467,75 @@ def save_dictionary_results(cursor, patient_id, lab_id, form):
 
         saved_count += 1
 
-        print(
-            "[DICTIONARY SAVED]",
-            "Component:", component_id,
-            "Value:", value
+    return saved_count
+import json
+
+
+def save_custom_table_results(cursor, patient_id, lab_id, form):
+
+    saved_count = 0
+
+    for key in form:
+
+        if not key.startswith("table_component_"):
+            continue
+
+        component_id_text = key.replace(
+            "table_component_",
+            "",
+            1
         )
 
-    print("[DICTIONARY RESULTS SAVED]", saved_count)
-    print("=" * 60)
+        try:
+            component_id = int(component_id_text)
+
+        except (ValueError, TypeError):
+            continue
+
+        raw_value = form.get(key, "")
+
+        try:
+            table_values = json.loads(raw_value)
+
+            if not isinstance(table_values, list):
+                continue
+
+        except (json.JSONDecodeError, TypeError):
+            continue
+
+        result_json = json.dumps(
+            table_values,
+            ensure_ascii=False
+        )
+
+        cursor.execute(
+            """
+            DELETE FROM report_component_results
+            WHERE patient_id = %s
+              AND lab_id = %s
+              AND component_id = %s
+            """,
+            (patient_id, lab_id, component_id)
+        )
+
+        cursor.execute(
+            """
+            INSERT INTO report_component_results (
+                lab_id,
+                patient_id,
+                component_id,
+                result_value
+            )
+            VALUES (%s, %s, %s, %s)
+            """,
+            (
+                lab_id,
+                patient_id,
+                component_id,
+                result_json
+            )
+        )
+
+        saved_count += 1
 
     return saved_count

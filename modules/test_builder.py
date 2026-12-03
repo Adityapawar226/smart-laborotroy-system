@@ -396,6 +396,154 @@ def add_component(section_id):
             )
 
         # ---------------------------------------------
+        # CUSTOM TABLE
+        # ---------------------------------------------
+
+        elif component_type == "table":
+
+            raw_table_config = request.form.get(
+                "component_content",
+                ""
+            )
+
+            try:
+
+                if not raw_table_config:
+                    raise ValueError("Table configuration is missing.")
+
+                table_config = json.loads(raw_table_config)
+
+                if not isinstance(table_config, dict):
+                    raise ValueError("Invalid table configuration.")
+
+                table_mode = table_config.get(
+                    "table_mode",
+                    "static"
+                )
+
+                if table_mode not in ["static", "dynamic"]:
+                    raise ValueError("Invalid table mode.")
+
+                headers = table_config.get("headers", [])
+                rows = table_config.get("rows", [])
+
+                if not isinstance(headers, list) or not headers:
+                    raise ValueError("At least one column is required.")
+
+                if not isinstance(rows, list) or not rows:
+                    raise ValueError("At least one row is required.")
+
+                if len(headers) > 20:
+                    raise ValueError("Maximum 20 columns allowed.")
+
+                if len(rows) > 50:
+                    raise ValueError("Maximum 50 rows allowed.")
+
+                if any(
+                    not isinstance(header, str)
+                    for header in headers
+                ):
+                    raise ValueError("Invalid column heading.")
+
+                for row in rows:
+
+                    if not isinstance(row, list):
+                        raise ValueError("Invalid table row.")
+
+                    if len(row) != len(headers):
+                        raise ValueError(
+                            "Table rows must have equal column counts."
+                        )
+
+                    if any(
+                        not isinstance(value, str)
+                        for value in row
+                    ):
+                        raise ValueError("Invalid table cell value.")
+
+                # Normalize the configuration.
+                table_config = {
+                    "version": 1,
+                    "table_mode": table_mode,
+                    "title": str(
+                        table_config.get("title", "")
+                    ).strip(),
+                    "headers": headers,
+                    "rows": rows
+                }
+
+                component_content = json.dumps(
+                    table_config,
+                    ensure_ascii=False
+                )
+
+            except (ValueError, TypeError, json.JSONDecodeError) as e:
+
+                flash(
+                    f"Invalid table configuration: {str(e)}",
+                    "danger"
+                )
+
+                cursor.close()
+                db.close()
+
+                return redirect(
+                    url_for(
+                        "test_builder.add_component",
+                        section_id=section_id
+                    )
+                )
+
+
+        elif component_type == "table":
+            # Table layout is stored in component_content as JSON.
+            # Static tables keep their configured cell values; dynamic tables
+            # keep only the structure and are populated during Enter Results.
+            try:
+                table_config = json.loads(
+                    request.form.get("table_config_json", "{}")
+                )
+            except (TypeError, json.JSONDecodeError):
+                flash("Invalid table configuration. Please build the table again.", "danger")
+                cursor.close()
+                db.close()
+                return redirect(url_for("test_builder.add_component", section_id=section_id))
+
+            table_mode = str(table_config.get("table_mode", "dynamic")).lower()
+            headers = table_config.get("headers")
+            rows = table_config.get("rows")
+
+            if table_mode not in ("static", "dynamic") or not isinstance(headers, list) or not isinstance(rows, list):
+                flash("Please provide a valid table layout.", "danger")
+                cursor.close()
+                db.close()
+                return redirect(url_for("test_builder.add_component", section_id=section_id))
+
+            headers = [str(value).strip()[:100] for value in headers]
+            rows = [str(value).strip()[:150] for value in rows]
+            if not headers or not rows or len(headers) > 20 or len(rows) > 50 or any(not value for value in headers + rows):
+                flash("A table needs 1–20 column headings and 1–50 row labels. Headings and labels cannot be blank.", "danger")
+                cursor.close()
+                db.close()
+                return redirect(url_for("test_builder.add_component", section_id=section_id))
+
+            table_config = {
+                "table_mode": table_mode,
+                "headers": headers,
+                "rows": rows,
+            }
+            if table_mode == "static":
+                cells = table_config.get("cells", [])
+                if not isinstance(cells, list) or len(cells) != len(rows):
+                    cells = [[""] * len(headers) for _ in rows]
+                normalized_cells = []
+                for row_index in range(len(rows)):
+                    source_row = cells[row_index] if row_index < len(cells) and isinstance(cells[row_index], list) else []
+                    normalized_cells.append([str(source_row[col_index])[:500] if col_index < len(source_row) else "" for col_index in range(len(headers))])
+                table_config["cells"] = normalized_cells
+            component_content = json.dumps(table_config, ensure_ascii=False)
+
+        # ---------------------------------------------
         # Save Component
         # ---------------------------------------------
 

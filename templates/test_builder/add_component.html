@@ -1,3 +1,4 @@
+
 {% extends "base.html" %}
 
 {% block title %}
@@ -7,255 +8,375 @@ Add Component
 {% block content %}
 
 <div class="container mt-4">
+
     <button type="button" class="back-btn" onclick="history.back()">
         <i class="fas fa-arrow-left"></i> Back
     </button>
-    
+
     <h2>Add Component</h2>
     <hr>
 
     <h4>{{ section.test_name }}</h4>
     <p>Section: <strong>{{ section.section_name }}</strong></p>
 
-    <form method="POST" enctype="multipart/form-data">
+    <form method="POST" enctype="multipart/form-data" id="componentForm">
 
+        <!-- COMPONENT TYPE -->
         <div class="mb-3">
             <label class="form-label fw-bold">Component Type</label>
-            <select name="component_type" id="componentTypeSelect" class="form-select" required>
-               <option value="parameter_table">Parameter Table</option>
-<option value="dictionary_result">Dictionary Result</option>
-<option value="heading">Heading</option>
-<option value="paragraph">Paragraph</option>
-<option value="formula">Formula</option>
-<option value="image">Image</option>
-<option value="interpretation">Interpretation</option>
+
+            <select name="component_type"
+                    id="componentTypeSelect"
+                    class="form-select"
+                    required>
+
+                <option value="parameter_table">Parameter Table</option>
+                <option value="dictionary_result">Dictionary Result</option>
+                <option value="heading">Heading</option>
+                <option value="paragraph">Paragraph</option>
+                <option value="formula">Formula</option>
+                <option value="image">Image</option>
+                <option value="interpretation">Interpretation</option>
+                <option value="table">Custom Table</option>
+
             </select>
         </div>
 
+        <!-- COMPONENT NAME -->
         <div class="mb-3">
             <label class="form-label fw-bold">Component Name</label>
-            <input type="text" name="component_name" class="form-control" placeholder="e.g., CBC Parameters or Clinical Impression" required>
+
+            <input type="text"
+                   name="component_name"
+                   class="form-control"
+                   placeholder="e.g., CBC Parameters or Clinical Impression"
+                   required>
         </div>
 
         <div id="dynamicFields">
 
-    <!-- ================= HEADING ================= -->
+            <!-- ================= HEADING ================= -->
 
-    <div id="headingFields" style="display:none;">
+            <div id="headingFields" style="display:none;">
 
-        <div class="mb-3">
+                <div class="mb-3">
+                    <label class="form-label fw-bold">Heading Text</label>
 
-            <label class="form-label fw-bold">
-                Heading Text
-            </label>
+                    <input type="text"
+                           class="form-control"
+                           name="heading_text">
+                </div>
 
-            <input
-                type="text"
-                class="form-control"
-                name="heading_text">
+                <div class="mb-3">
+                    <label class="form-label fw-bold">Alignment</label>
 
-        </div>
+                    <select class="form-select" name="alignment">
+                        <option value="left">Left</option>
+                        <option value="center">Center</option>
+                        <option value="right">Right</option>
+                    </select>
+                </div>
 
-        <div class="mb-3">
+            </div>
 
-            <label class="form-label fw-bold">
-                Alignment
-            </label>
+            <!-- ================= PARAGRAPH / INTERPRETATION ================= -->
 
-            <select
-    class="form-select"
-    name="alignment">
+            <div id="paragraphFields" style="display:none;">
 
-                <option value="left">Left</option>
+                <div class="mb-3">
+                    <label class="form-label fw-bold">Content Type</label>
 
-                <option value="center">
-                    Center
-                </option>
+                    <select class="form-select"
+                            id="paragraphMode"
+                            name="mode">
 
-                <option value="right">
-                    Right
-                </option>
+                        <option value="static">Static Text</option>
+                        <option value="dictionary">Dictionary</option>
 
-            </select>
+                    </select>
+                </div>
 
-        </div>
+                <div id="paragraphStatic" class="mb-3">
 
-    </div>
+                    <label class="form-label fw-bold">Text</label>
 
-    <!-- ================= PARAGRAPH / INTERPRETATION ================= -->
+                    <textarea class="form-control"
+                              rows="5"
+                              name="paragraph_text"></textarea>
 
-    <div id="paragraphFields" style="display:none;">
+                </div>
 
-        <div class="mb-3">
+                <div id="paragraphDictionary"
+                     class="mb-3"
+                     style="display:none;">
 
-            <label class="form-label fw-bold">
-                Content Type
-            </label>
+                    <label class="form-label fw-bold">Dictionary</label>
 
-            <select
-    class="form-select"
-    id="paragraphMode"
-    name="mode">
+                    <select class="form-select" name="dictionary_id">
 
-                <option value="static">
-                    Static Text
-                </option>
+                        <option value="">Select Dictionary</option>
 
-                <option value="dictionary">
-                    Dictionary
-                </option>
+                        {% for d in dictionaries %}
+                        <option value="{{ d.id }}">
+                            {{ d.dictionary_name }}
+                        </option>
+                        {% endfor %}
 
-            </select>
+                    </select>
 
-        </div>
+                </div>
 
-        <div
-            id="paragraphStatic"
-            class="mb-3">
+            </div>
 
-            <label class="form-label fw-bold">
-                Text
-            </label>
+            <!-- ================= DICTIONARY RESULT ================= -->
 
-            <textarea
-                class="form-control"
-                rows="5"
-                name="paragraph_text">
-            </textarea>
+            <div id="dictionaryResultFields" style="display:none;">
 
-        </div>
+                <div class="mb-3">
 
-        <div
-            id="paragraphDictionary"
-            class="mb-3"
-            style="display:none;">
+                    <label class="form-label fw-bold">
+                        Dictionary Values
+                    </label>
 
-            <label class="form-label fw-bold">
-                Dictionary
-            </label>
+                    <div id="dictionaryContainer">
 
-            <select
-                class="form-select"
-                name="dictionary_id">
+                        <div class="input-group mb-2 dictionary-row">
 
-                <option value="">
-                    Select Dictionary
-                </option>
+                            <input type="text"
+                                   class="form-control"
+                                   name="dictionary_values[]"
+                                   placeholder="Enter value">
 
-                {% for d in dictionaries %}
+                            <button type="button"
+                                    class="btn btn-danger removeDictionary">
+                                Delete
+                            </button>
 
-                <option value="{{ d.id }}">
+                        </div>
 
-                    {{ d.dictionary_name }}
+                    </div>
 
-                </option>
+                    <button type="button"
+                            class="btn btn-primary btn-sm mt-2"
+                            id="addDictionaryValue">
+                        + Add Value
+                    </button>
 
-                {% endfor %}
+                </div>
 
-            </select>
+            </div>
 
-        </div>
+            <!-- ================= FORMULA ================= -->
 
-    </div>
-    <!-- ===================== DICTIONARY RESULT ===================== -->
+            <div id="formulaFields" style="display:none;">
 
-<div id="dictionaryResultFields" style="display:none;">
+                <label class="form-label fw-bold">Formula</label>
 
-    <div class="mb-3">
-        <label class="form-label fw-bold">
-            Dictionary Values
-        </label>
+                <textarea class="form-control"
+                          rows="4"
+                          name="formula_text"></textarea>
 
-        <div id="dictionaryContainer">
+            </div>
 
-            <div class="input-group mb-2 dictionary-row">
+            <!-- ================= IMAGE ================= -->
 
-                <input
-                    type="text"
-                    class="form-control"
-                    name="dictionary_values[]"
-                    placeholder="Enter value">
+            <div id="imageFields" style="display:none;">
 
-                <button
-                    type="button"
-                    class="btn btn-danger removeDictionary">
-                    Delete
-                </button>
+                <label class="form-label fw-bold">Image Upload</label>
+
+                <input type="file"
+                       class="form-control"
+                       name="image">
+
+            </div>
+
+            <!-- ================= CUSTOM TABLE BUILDER ================= -->
+
+            <div id="tableFields" style="display:none;">
+
+                <hr>
+
+                <h4>Custom Table Builder</h4>
+
+                <div class="alert alert-info">
+                    Create a table structure for your laboratory report.
+                    Static tables display fixed values. Dynamic tables allow
+                    technicians to enter results later.
+                </div>
+
+                <!-- TABLE MODE -->
+
+                <div class="mb-3">
+
+                    <label class="form-label fw-bold">
+                        Table Mode
+                    </label>
+
+                    <select class="form-select"
+                            id="tableMode"
+                            name="table_mode">
+
+                        <option value="static">Static Table</option>
+                        <option value="dynamic">Dynamic Result Table</option>
+
+                    </select>
+
+                </div>
+
+                <!-- TABLE DESCRIPTION -->
+
+                <div class="mb-3">
+
+                    <label class="form-label fw-bold">
+                        Table Title (Optional)
+                    </label>
+
+                    <input type="text"
+                           class="form-control"
+                           id="tableTitle"
+                           placeholder="Example: Widal Test">
+
+                </div>
+
+                <!-- TABLE CONTROLS -->
+
+                <div class="d-flex flex-wrap gap-2 mb-3">
+
+                    <button type="button"
+                            class="btn btn-primary btn-sm"
+                            id="addTableRow">
+                        + Add Row
+                    </button>
+
+                    <button type="button"
+                            class="btn btn-primary btn-sm"
+                            id="addTableColumn">
+                        + Add Column
+                    </button>
+
+                    <button type="button"
+                            class="btn btn-outline-danger btn-sm"
+                            id="removeTableRow">
+                        - Remove Last Row
+                    </button>
+
+                    <button type="button"
+                            class="btn btn-outline-danger btn-sm"
+                            id="removeTableColumn">
+                        - Remove Last Column
+                    </button>
+
+                </div>
+
+                <!-- TABLE BUILDER -->
+
+                <div class="table-responsive border rounded p-3">
+
+                    <table class="table table-bordered align-middle"
+                           id="customTable">
+
+                        <thead>
+                            <tr id="tableHeaderRow">
+                                <th>
+                                    <input type="text"
+                                           class="form-control table-cell"
+                                           value="Parameter"
+                                           placeholder="Column heading">
+                                </th>
+
+                                <th>
+                                    <input type="text"
+                                           class="form-control table-cell"
+                                           value="Result"
+                                           placeholder="Column heading">
+                                </th>
+                            </tr>
+                        </thead>
+
+                        <tbody id="tableBody">
+
+                            <tr>
+                                <td>
+                                    <input type="text"
+                                           class="form-control table-cell"
+                                           value="Row 1"
+                                           placeholder="Row label">
+                                </td>
+
+                                <td>
+                                    <input type="text"
+                                           class="form-control table-cell"
+                                           placeholder="Enter value">
+                                </td>
+                            </tr>
+
+                        </tbody>
+
+                    </table>
+
+                </div>
+
+                <div class="form-text mb-3">
+                    Maximum 20 columns and 50 rows.
+                </div>
+
+                <!-- PREVIEW -->
+
+                <div class="mb-3">
+
+                    <h5>Table Preview</h5>
+
+                    <div class="border rounded p-3 bg-light"
+                         id="tablePreview">
+
+                        Your table preview will appear here.
+
+                    </div>
+
+                </div>
+
+                <!-- JSON CONFIGURATION -->
+
+                <input type="hidden"
+                       name="component_content"
+                       id="tableConfiguration">
 
             </div>
 
         </div>
 
-        <button
-            type="button"
-            class="btn btn-primary btn-sm mt-2"
-            id="addDictionaryValue">
-
-            + Add Value
-
-        </button>
-
-    </div>
-
-</div>
-
-    <!-- ================= FORMULA ================= -->
-
-    <div
-        id="formulaFields"
-        style="display:none;">
-
-        <label class="form-label fw-bold">
-            Formula
-        </label>
-
-        <textarea
-            class="form-control"
-            rows="4"
-            name="formula_text">
-        </textarea>
-
-    </div>
-
-    <!-- ================= IMAGE ================= -->
-
-    <div
-        id="imageFields"
-        style="display:none;">
-
-        <label class="form-label fw-bold">
-
-            Image Upload
-
-        </label>
-
-        <input
-            type="file"
-            class="form-control"
-            name="image">
-
-    </div>
-
-</div>
+        <!-- DISPLAY ORDER -->
 
         <div class="mb-3">
+
             <label class="form-label fw-bold">Display Order</label>
-            <input type="number" name="display_order" value="1" class="form-control" required>
+
+            <input type="number"
+                   name="display_order"
+                   value="1"
+                   class="form-control"
+                   required>
+
         </div>
 
         <button type="submit" class="btn btn-success">
             Save Component
         </button>
 
-        <a href="{{ url_for('test_builder.component_list', section_id=section.id) }}" class="btn btn-secondary">
+        <a href="{{ url_for('test_builder.component_list', section_id=section.id) }}"
+           class="btn btn-secondary">
             Cancel
         </a>
 
     </form>
+
 </div>
 
-<!-- JavaScript to show/hide content box based on component type -->
+
+<!-- ================= JAVASCRIPT ================= -->
+
 <script>
+
 document.addEventListener("DOMContentLoaded", function () {
 
     const type = document.getElementById("componentTypeSelect");
@@ -265,6 +386,9 @@ document.addEventListener("DOMContentLoaded", function () {
     const formula = document.getElementById("formulaFields");
     const image = document.getElementById("imageFields");
     const dictionaryResult = document.getElementById("dictionaryResultFields");
+    const tableFields = document.getElementById("tableFields");
+
+    // ================= COMPONENT TYPE =================
 
     function refresh() {
 
@@ -273,86 +397,98 @@ document.addEventListener("DOMContentLoaded", function () {
         formula.style.display = "none";
         image.style.display = "none";
         dictionaryResult.style.display = "none";
+        tableFields.style.display = "none";
 
-        switch(type.value){
+        switch (type.value) {
 
             case "heading":
-                heading.style.display="block";
+                heading.style.display = "block";
                 break;
 
             case "paragraph":
             case "interpretation":
-                paragraph.style.display="block";
+                paragraph.style.display = "block";
                 break;
 
             case "formula":
-                formula.style.display="block";
+                formula.style.display = "block";
                 break;
 
             case "image":
-                image.style.display="block";
+                image.style.display = "block";
                 break;
 
             case "dictionary_result":
-                dictionaryResult.style.display="block";
+                dictionaryResult.style.display = "block";
+                break;
+
+            case "table":
+                tableFields.style.display = "block";
+                updateTablePreview();
                 break;
         }
+
     }
 
     type.addEventListener("change", refresh);
     refresh();
 
+
+    // ================= PARAGRAPH MODE =================
+
     const mode = document.getElementById("paragraphMode");
 
-    function toggleParagraphMode(){
+    function toggleParagraphMode() {
 
         document.getElementById("paragraphStatic").style.display =
-            mode.value=="static" ? "block":"none";
+            mode.value === "static" ? "block" : "none";
 
         document.getElementById("paragraphDictionary").style.display =
-            mode.value=="dictionary" ? "block":"none";
+            mode.value === "dictionary" ? "block" : "none";
+
     }
 
     mode.addEventListener("change", toggleParagraphMode);
     toggleParagraphMode();
 
-    // ================= Dictionary Result =================
+
+    // ================= DICTIONARY RESULT =================
 
     const dictionaryContainer =
         document.getElementById("dictionaryContainer");
 
     document.getElementById("addDictionaryValue")
-    .addEventListener("click", function(){
+        .addEventListener("click", function () {
 
-        const row = document.createElement("div");
+            const row = document.createElement("div");
 
-        row.className="input-group mb-2 dictionary-row";
+            row.className = "input-group mb-2 dictionary-row";
 
-        row.innerHTML=`
-            <input
-                type="text"
-                class="form-control"
-                name="dictionary_values[]"
-                placeholder="Enter value">
+            const input = document.createElement("input");
+            input.type = "text";
+            input.className = "form-control";
+            input.name = "dictionary_values[]";
+            input.placeholder = "Enter value";
 
-            <button
-                type="button"
-                class="btn btn-danger removeDictionary">
-                Delete
-            </button>
-        `;
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "btn btn-danger removeDictionary";
+            button.textContent = "Delete";
 
-        dictionaryContainer.appendChild(row);
+            row.appendChild(input);
+            row.appendChild(button);
 
-    });
+            dictionaryContainer.appendChild(row);
 
-    document.addEventListener("click",function(e){
+        });
 
-        if(e.target.classList.contains("removeDictionary")){
+    document.addEventListener("click", function (e) {
 
-            const rows=document.querySelectorAll(".dictionary-row");
+        if (e.target.classList.contains("removeDictionary")) {
 
-            if(rows.length>1){
+            const rows = document.querySelectorAll(".dictionary-row");
+
+            if (rows.length > 1) {
                 e.target.parentElement.remove();
             }
 
@@ -360,7 +496,316 @@ document.addEventListener("DOMContentLoaded", function () {
 
     });
 
+
+    // ================= CUSTOM TABLE BUILDER =================
+
+    const tableHeaderRow = document.getElementById("tableHeaderRow");
+    const tableBody = document.getElementById("tableBody");
+    const tableMode = document.getElementById("tableMode");
+    const tableTitle = document.getElementById("tableTitle");
+    const tablePreview = document.getElementById("tablePreview");
+    const tableConfiguration = document.getElementById("tableConfiguration");
+
+    const MAX_COLUMNS = 20;
+    const MAX_ROWS = 50;
+
+    function getColumnCount() {
+        return tableHeaderRow.children.length;
+    }
+
+    function getRowCount() {
+        return tableBody.children.length;
+    }
+
+    function createCellInput(value = "", placeholder = "") {
+
+        const input = document.createElement("input");
+
+        input.type = "text";
+        input.className = "form-control table-cell";
+        input.value = value;
+        input.placeholder = placeholder;
+
+        input.addEventListener("input", updateTablePreview);
+
+        return input;
+    }
+
+
+    function addColumn() {
+
+        if (getColumnCount() >= MAX_COLUMNS) {
+            alert("Maximum 20 columns allowed.");
+            return;
+        }
+
+        const header = document.createElement("th");
+
+        header.appendChild(
+            createCellInput("", "Column heading")
+        );
+
+        tableHeaderRow.appendChild(header);
+
+        Array.from(tableBody.children).forEach(function (row) {
+
+            const cell = document.createElement("td");
+
+            cell.appendChild(
+                createCellInput("", "Enter value")
+            );
+
+            row.appendChild(cell);
+
+        });
+
+        updateTablePreview();
+
+    }
+
+
+    function addRow() {
+
+        if (getRowCount() >= MAX_ROWS) {
+            alert("Maximum 50 rows allowed.");
+            return;
+        }
+
+        const row = document.createElement("tr");
+
+        for (let i = 0; i < getColumnCount(); i++) {
+
+            const cell = document.createElement("td");
+
+            cell.appendChild(
+                createCellInput(
+                    i === 0 ? "Row " + (getRowCount() + 1) : "",
+                    i === 0 ? "Row label" : "Enter value"
+                )
+            );
+
+            row.appendChild(cell);
+
+        }
+
+        tableBody.appendChild(row);
+
+        updateTablePreview();
+
+    }
+
+
+    document.getElementById("addTableColumn")
+        .addEventListener("click", addColumn);
+
+    document.getElementById("addTableRow")
+        .addEventListener("click", addRow);
+
+
+    document.getElementById("removeTableRow")
+        .addEventListener("click", function () {
+
+            if (getRowCount() > 1) {
+                tableBody.lastElementChild.remove();
+                updateTablePreview();
+            } else {
+                alert("At least one row is required.");
+            }
+
+        });
+
+
+    document.getElementById("removeTableColumn")
+        .addEventListener("click", function () {
+
+            if (getColumnCount() > 1) {
+
+                tableHeaderRow.lastElementChild.remove();
+
+                Array.from(tableBody.children).forEach(function (row) {
+                    row.lastElementChild.remove();
+                });
+
+                updateTablePreview();
+
+            } else {
+                alert("At least one column is required.");
+            }
+
+        });
+
+
+    // ================= TABLE MODE =================
+
+    tableMode.addEventListener("change", function () {
+
+        updateTablePreview();
+
+    });
+
+
+    // ================= TABLE PREVIEW =================
+
+    function getTableData() {
+
+        const headers = Array.from(tableHeaderRow.querySelectorAll("input"))
+            .map(input => input.value.trim());
+
+        const rows = Array.from(tableBody.children).map(function (row) {
+
+            return Array.from(row.querySelectorAll("input"))
+                .map(input => input.value.trim());
+
+        });
+
+        return {
+            table_mode: tableMode.value,
+            title: tableTitle.value.trim(),
+            headers: headers,
+            rows: rows
+        };
+
+    }
+
+
+    function updateTablePreview() {
+
+        const data = getTableData();
+
+        const previewTable = document.createElement("table");
+
+        previewTable.className = "table table-bordered table-sm bg-white";
+
+        const thead = document.createElement("thead");
+        const headerRow = document.createElement("tr");
+
+        data.headers.forEach(function (header) {
+
+            const th = document.createElement("th");
+            th.textContent = header || "Column";
+
+            headerRow.appendChild(th);
+
+        });
+
+        thead.appendChild(headerRow);
+        previewTable.appendChild(thead);
+
+        const tbody = document.createElement("tbody");
+
+        data.rows.forEach(function (row) {
+
+            const tr = document.createElement("tr");
+
+            row.forEach(function (value) {
+
+                const td = document.createElement("td");
+                td.textContent = value || "";
+
+                tr.appendChild(td);
+
+            });
+
+            tbody.appendChild(tr);
+
+        });
+
+        previewTable.appendChild(tbody);
+
+        tablePreview.innerHTML = "";
+
+        if (data.title) {
+
+            const title = document.createElement("h6");
+            title.textContent = data.title;
+
+            tablePreview.appendChild(title);
+
+        }
+
+        tablePreview.appendChild(previewTable);
+
+        const modeLabel = document.createElement("small");
+
+        modeLabel.className = "text-muted";
+        modeLabel.textContent =
+            data.table_mode === "static"
+                ? "Static Table Preview"
+                : "Dynamic Result Table Preview";
+
+        tablePreview.appendChild(modeLabel);
+
+    }
+
+
+    tableTitle.addEventListener("input", updateTablePreview);
+
+
+    // ================= INITIAL TABLE INPUT EVENTS =================
+
+    document.querySelectorAll("#customTable input")
+        .forEach(function (input) {
+
+            input.addEventListener("input", updateTablePreview);
+
+        });
+
+
+    // ================= SAVE TABLE CONFIGURATION =================
+
+    document.getElementById("componentForm")
+        .addEventListener("submit", function (event) {
+
+            if (type.value !== "table") {
+                return;
+            }
+
+            const data = getTableData();
+
+            if (!data.headers.length || !data.rows.length) {
+
+                event.preventDefault();
+
+                alert("Table must contain at least one row and one column.");
+
+                return;
+
+            }
+
+            if (data.headers.length > MAX_COLUMNS ||
+                data.rows.length > MAX_ROWS) {
+
+                event.preventDefault();
+
+                alert("Table exceeds the allowed size.");
+
+                return;
+
+            }
+
+            const invalidRow = data.rows.some(function (row) {
+                return row.length !== data.headers.length;
+            });
+
+            if (invalidRow) {
+
+                event.preventDefault();
+
+                alert("Invalid table structure.");
+
+                return;
+
+            }
+
+            data.version = 1;
+            data.table_mode = tableMode.value;
+
+            tableConfiguration.value = JSON.stringify(data);
+
+        });
+
 });
+
 </script>
 
 {% endblock %}

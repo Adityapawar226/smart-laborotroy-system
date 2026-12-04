@@ -822,3 +822,21 @@ body.js-paginated .sheets {
 
     img { max-width: 100%; }
 }
+
+/* ---- Dictionary rows: reference range on the SAME row (Test | Result | Reference) ---- */
+.dictionary-result-label { flex: 0 0 calc(40% + 1.5mm) !important; }
+.dictionary-result-value { flex: 1 1 0 !important; padding-right: 2mm; }
+.dictionary-result-ref {
+    display: block !important;
+    flex: 0 0 28% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+    padding-left: 1.5mm !important;
+    font-size: 13px !important;
+    line-height: 1.35 !important;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+.report-colhead-dict th:nth-child(1) { width: 40% !important; }
+.report-colhead-dict th:nth-child(2) { width: 32% !important; }
+.report-colhead-dict th:nth-child(3) { width: 28% !important; }

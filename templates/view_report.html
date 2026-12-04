@@ -8,7 +8,7 @@
     <title>{{ patient.name|replace(" ", "_") }}_Report</title>
 
     <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/view_report.css') }}?v=20261129f">
+          href="{{ url_for('static', filename='css/view_report.css') }}?v=20261203a">
 
     <style>
         .report-description-block {
@@ -396,21 +396,39 @@
                                     </div>
                                     {% endif %}
 
-                                    {# Column heading: shown ONCE, before all components of the section #}
-                                    {% set head_state = namespace(any=false) %}
+                                    {# Column heading: shown ONCE per section, and it adapts to what the section contains:
+                                       - parameters present            -> Parameter | Result | Unit | Reference Range
+                                       - only dictionary results that have a reference -> Test | Result | Reference
+                                       - otherwise no heading #}
+                                    {% set hs = namespace(param=false, dict=false, dref=false) %}
                                     {% for component in section.components %}
                                         {% if component.component_type in ["parameter", "parameter_table", "formula"] and component.parameters %}
-                                            {% set head_state.any = true %}
+                                            {% set hs.param = true %}
+                                        {% elif component.component_type in ["dictionary_result", "dictionary"] and component.selected_value %}
+                                            {% set hs.dict = true %}
+                                            {% if component.reference_text and component.reference_text|string|trim not in ['', 'None'] %}
+                                                {% set hs.dref = true %}
+                                            {% endif %}
                                         {% endif %}
                                     {% endfor %}
 
-                                    {% if head_state.any %}
+                                    {% if hs.param %}
                                     <table class="report-table report-colhead">
                                         <thead>
                                             <tr>
                                                 <th class="parameter-column">Parameter</th>
                                                 <th class="result-column">Result</th>
                                                 <th class="unit-column">Unit</th>
+                                                <th class="reference-column">Reference Range</th>
+                                            </tr>
+                                        </thead>
+                                    </table>
+                                    {% elif hs.dict and hs.dref %}
+                                    <table class="report-table report-colhead report-colhead-dict">
+                                        <thead>
+                                            <tr>
+                                                <th class="parameter-column">Test</th>
+                                                <th class="result-column">Result</th>
                                                 <th class="reference-column">Reference Range</th>
                                             </tr>
                                         </thead>
@@ -504,25 +522,26 @@
 
                                         {% endif %}
 
-                                        <!-- DICTIONARY / DROPDOWN RESULT -->
-                                        {% if component.component_type in [
-                                            "dictionary_result",
-                                            "dictionary"
-                                        ] and component.selected_value %}
+                                        <!-- DICTIONARY / DROPDOWN RESULT (reference range sits on the SAME row, in the Reference column) -->
+                                        {% if component.component_type in ["dictionary_result", "dictionary"]
+                                              and component.selected_value %}
 
-                                        <div class="dictionary-result">
+                                        {% set dict_ref = (component.reference_text|string|trim) if component.reference_text else '' %}
 
-                                            <span class="dictionary-result-label">
-                                                {{ component.component_name }}
-                                            </span>
+                                        <div class="dictionary-result"><span class="dictionary-result-label">{{ component.component_name }}</span><span class="dictionary-result-value">{{ component.selected_value }}</span>{% if dict_ref and dict_ref != 'None' %}<span class="dictionary-result-ref">{{ dict_ref }}</span>{% endif %}</div>
 
-                                            <span class="dictionary-result-value">
-                                                {{ component.selected_value }}
-                                            </span>
+                                        {% if component.interpretation
+                                              and component.interpretation|string|trim not in ['', 'None'] %}
 
+                                        <div class="dictionary-interpretation">
+                                            <strong>Interpretation:</strong>
+                                            {{ component.interpretation }}
                                         </div>
 
                                         {% endif %}
+
+                                        {% endif %}
+
 <!-- CUSTOM TABLE -->
 {% if component.component_type == "table" %}
 

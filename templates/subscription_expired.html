@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Subscription Renewal | Diagnora</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+          rel="stylesheet">
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css"
+          rel="stylesheet">
+
+    <style>
+        :root {
+            --primary: #102f65;
+            --secondary: #0878c9;
+            --light: #f3f7fc;
+        }
+
+        body {
+            background: var(--light);
+            font-family: Arial, sans-serif;
+            color: #263449;
+            min-height: 100vh;
+        }
+
+        .navbar {
+            background: white;
+            padding: 18px 7%;
+            box-shadow: 0 2px 12px rgba(0,0,0,.05);
+        }
+
+        .brand {
+            font-size: 27px;
+            font-weight: 800;
+            color: var(--primary);
+            letter-spacing: 1px;
+        }
+
+        .brand span {
+            color: var(--secondary);
+        }
+
+        .main-container {
+            max-width: 1050px;
+            margin: 55px auto;
+            padding: 0 18px;
+        }
+
+        .expiry-card {
+            background: white;
+            border-radius: 18px;
+            padding: 35px;
+            box-shadow: 0 8px 35px rgba(15, 42, 85, .07);
+            text-align: center;
+        }
+
+        .expiry-icon {
+            width: 75px;
+            height: 75px;
+            background: #fff1e9;
+            color: #e87932;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 34px;
+            margin: auto auto 18px;
+        }
+
+        .expiry-card h2 {
+            color: var(--primary);
+            font-weight: 750;
+        }
+
+        .lab-info {
+            background: #f4f7fc;
+            border-radius: 12px;
+            padding: 18px;
+            margin-top: 25px;
+            text-align: left;
+        }
+
+        .section-title {
+            font-size: 21px;
+            font-weight: 700;
+            color: var(--primary);
+            margin-bottom: 20px;
+        }
+
+        .plan-card {
+            border: 1px solid #dce5f0;
+            border-radius: 13px;
+            padding: 23px;
+            height: 100%;
+            transition: .2s;
+        }
+
+        .plan-card:hover {
+            border-color: var(--secondary);
+            box-shadow: 0 5px 20px rgba(8,120,201,.10);
+        }
+
+        .plan-card.selected {
+            border: 2px solid var(--secondary);
+            background: #f5faff;
+        }
+
+        .plan-name {
+            font-size: 19px;
+            font-weight: 700;
+            color: var(--primary);
+        }
+
+        .plan-price {
+            font-size: 28px;
+            font-weight: 800;
+            color: var(--secondary);
+            margin: 15px 0;
+        }
+
+        .plan-price small {
+            font-size: 13px;
+            color: #718096;
+        }
+
+        .payment-box {
+            background: #f5f8fc;
+            border-radius: 15px;
+            padding: 28px;
+            margin-top: 30px;
+        }
+
+        .qr-placeholder {
+            width: 210px;
+            height: 210px;
+            background: white;
+            border: 2px dashed #aabbd0;
+            border-radius: 12px;
+            margin: 20px auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            color: #73839a;
+        }
+
+        .qr-placeholder i {
+            font-size: 55px;
+        }
+
+        .btn-primary-custom {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 13px 25px;
+            border-radius: 9px;
+            font-weight: 600;
+            width: 100%;
+        }
+
+        .btn-primary-custom:hover {
+            background: var(--secondary);
+            color: white;
+        }
+
+        .security-note {
+            font-size: 13px;
+            color: #718096;
+            margin-top: 20px;
+        }
+
+        footer {
+            text-align: center;
+            padding: 25px;
+            color: #8491a3;
+            font-size: 13px;
+        }
+
+        @media(max-width: 576px) {
+            .expiry-card {
+                padding: 23px 17px;
+            }
+
+            .navbar {
+                padding: 15px 20px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<!-- HEADER -->
+<nav class="navbar">
+    <div class="container-fluid">
+        <div class="brand">
+            DIAG<span>NORA</span>
+        </div>
+
+        <span class="text-secondary small">
+            Laboratory Management System
+        </span>
+    </div>
+</nav>
+
+
+<div class="main-container">
+
+    <!-- EXPIRY INFORMATION -->
+    <div class="expiry-card">
+
+        <div class="expiry-icon">
+            <i class="bi bi-exclamation-circle"></i>
+        </div>
+
+        <h2>Subscription Expired</h2>
+
+        <p class="text-secondary mt-2">
+            Your Diagnora subscription has expired.
+            Renew your subscription to continue using the system.
+        </p>
+
+        <div class="lab-info">
+
+            <div class="row">
+
+                <div class="col-md-6 mb-2">
+                    <small class="text-secondary">Laboratory Name</small>
+                    <div class="fw-bold">
+                        {{ lab_name }}
+                    </div>
+                </div>
+
+                <div class="col-md-6 mb-2">
+                    <small class="text-secondary">Laboratory ID</small>
+                    <div class="fw-bold">
+                        {{ lab_id }}
+                    </div>
+                </div>
+
+                <div class="col-md-6">
+                    <small class="text-secondary">Subscription Expired On</small>
+                    <div class="fw-bold">
+                        {{ subscription_end_date }}
+                    </div>
+                </div>
+
+                <div class="col-md-6">
+                    <small class="text-secondary">Status</small>
+                    <div class="text-danger fw-bold">
+                        <i class="bi bi-circle-fill small"></i>
+                        Expired
+                    </div>
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- PLAN SELECTION -->
+    <div class="expiry-card mt-4">
+
+        <h4 class="section-title">
+            Choose Your Subscription Plan
+        </h4>
+
+        <form method="POST" action="">
+
+            <div class="row g-3">
+
+                {% for plan in plans %}
+
+                <div class="col-md-4">
+
+                    <label class="plan-card d-block">
+
+                        <input
+                            type="radio"
+                            name="plan_id"
+                            value="{{ plan.id }}"
+                            class="form-check-input plan-radio"
+                            required
+                        >
+
+                        <div class="plan-name mt-2">
+                            {{ plan.plan_name }}
+                        </div>
+
+                        <div class="plan-price"
+                             data-monthly="{{ plan.monthly_price }}"
+                             data-annual="{{ plan.annual_price }}">
+
+                            ₹{{ "%.2f"|format(plan.monthly_price|float) }}
+
+                            <small>/month</small>
+
+                        </div>
+
+                        <p class="text-secondary small mb-0">
+                            {{ plan.description or "Diagnora Subscription Plan" }}
+                        </p>
+
+                    </label>
+
+                </div>
+
+                {% else %}
+
+                <div class="col-12">
+                    <div class="alert alert-warning">
+                        No subscription plans are currently available.
+                        Please contact Diagnora support.
+                    </div>
+                </div>
+
+                {% endfor %}
+
+            </div>
+
+
+            <!-- BILLING CYCLE -->
+            <div class="mt-4 text-start">
+
+                <label class="form-label fw-semibold">
+                    Billing Cycle
+                </label>
+
+                <select
+                    class="form-select"
+                    name="billing_cycle"
+                    id="billingCycle"
+                    required
+                >
+                    <option value="Monthly">Monthly</option>
+                    <option value="Annual">Annual</option>
+                </select>
+
+            </div>
+
+
+            <!-- PAYMENT SECTION -->
+            <div class="payment-box">
+
+                <h4 class="section-title">
+                    <i class="bi bi-qr-code-scan"></i>
+                    UPI Payment
+                </h4>
+
+                <p class="text-secondary">
+                    Scan the QR code using your preferred UPI application.
+                </p>
+
+                <div class="qr-placeholder">
+
+                    <i class="bi bi-qr-code"></i>
+
+                    <span class="small mt-2">
+                        QR Code Coming Soon
+                    </span>
+
+                </div>
+
+                <div class="alert alert-info small">
+                    Payment QR will be displayed here.
+                    Please do not make any payment until the official
+                    QR code is configured.
+                </div>
+
+
+                <div class="text-start mt-4">
+
+                    <label class="form-label fw-semibold">
+                        UPI Transaction Reference ID
+                    </label>
+
+                    <input
+                        type="text"
+                        name="transaction_reference"
+                        class="form-control"
+                        placeholder="Enter your UPI transaction reference"
+                        maxlength="150"
+                        required
+                    >
+
+                    <small class="text-secondary">
+                        Enter the transaction reference after completing payment.
+                    </small>
+
+                </div>
+
+
+                <div class="mt-4">
+
+                    <button
+                        type="submit"
+                        class="btn-primary-custom"
+                    >
+                        <i class="bi bi-send"></i>
+                        Submit Payment Request
+                    </button>
+
+                </div>
+
+                <div class="security-note">
+                    <i class="bi bi-shield-check"></i>
+                    Payments are manually verified before subscription activation.
+                </div>
+
+            </div>
+
+        </form>
+
+    </div>
+
+</div>
+
+
+<footer>
+    © 2026 Diagnora. All Rights Reserved.
+    <br>
+    Laboratory Management System
+</footer>
+
+
+<script>
+
+document.addEventListener("DOMContentLoaded", function () {
+
+    const radios = document.querySelectorAll(".plan-radio");
+    const cycle = document.getElementById("billingCycle");
+
+    function updatePlans() {
+
+        radios.forEach(function (radio) {
+
+            const card = radio.closest(".plan-card");
+            const priceBox = card.querySelector(".plan-price");
+
+            const monthly = priceBox.dataset.monthly;
+            const annual = priceBox.dataset.annual;
+
+            card.classList.toggle("selected", radio.checked);
+
+            if (cycle.value === "Annual") {
+
+                priceBox.innerHTML =
+                    "₹" + Number(annual).toFixed(2) +
+                    ' <small>/year</small>';
+
+            } else {
+
+                priceBox.innerHTML =
+                    "₹" + Number(monthly).toFixed(2) +
+                    ' <small>/month</small>';
+
+            }
+
+        });
+
+    }
+
+    radios.forEach(function (radio) {
+        radio.addEventListener("change", updatePlans);
+    });
+
+    cycle.addEventListener("change", updatePlans);
+
+    updatePlans();
+
+});
+
+</script>
+
+</body>
+</html>

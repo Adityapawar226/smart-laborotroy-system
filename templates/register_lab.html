@@ -1,112 +1,569 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#f4f9ff">
-  <title>Create Laboratory Account | Diagnora</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/register_lab.css') }}">
-</head>
-<body>
-  <main class="register-page">
-    <section class="register-container">
-      <aside class="register-left">
-        <a class="brand" href="/" aria-label="Diagnora home">
-          <span class="brand-mark"><i class="fa-solid fa-heart-pulse"></i></span>
-          <span><strong>Diagnora</strong><small>Laboratory Management</small></span>
-        </a>
-        <div class="left-content">
-          <span class="eyebrow"><span class="eyebrow-dot"></span> YOUR LAB, CONNECTED</span>
-          <h1>Bring your laboratory workflow <span>into focus.</span></h1>
-          <p>Set up your laboratory workspace to organize patient records, test workflows, billing, and reports in one place.</p>
-          <div class="trust-points">
-            <div><span class="point-icon"><i class="fa-solid fa-user-shield"></i></span><span><b>Controlled access</b><small>Workspace access for your team</small></span></div>
-            <div><span class="point-icon mint"><i class="fa-solid fa-layer-group"></i></span><span><b>Connected operations</b><small>Core laboratory tasks in one system</small></span></div>
-            <div><span class="point-icon lilac"><i class="fa-solid fa-chart-line"></i></span><span><b>Clear daily overview</b><small>Keep essential work organized</small></span></div>
-          </div>
-          <div class="help-note"><i class="fa-regular fa-circle-question"></i><span>Already have a laboratory account? <a href="{{ url_for('login') }}">Sign in</a></span></div>
-        </div>
-        <div class="left-footer"><span><i class="fa-solid fa-shield-halved"></i> Designed for clearer workflows</span><span>© <span id="year">2026</span> Diagnora</span></div>
-      </aside>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#f4f9ff">
+    <title>Create Laboratory Account | Diagnora</title>
 
-      <section class="register-right">
-        <div class="form-heading">
-          <div class="mobile-brand"><span class="brand-mark"><i class="fa-solid fa-heart-pulse"></i></span><strong>Diagnora</strong></div>
-          <span class="step-label">GET STARTED <span>•</span> LABORATORY SETUP</span>
-          <h2>Create your laboratory account</h2>
-          <p>Enter your details below to create your Diagnora workspace.</p>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/register_lab.css') }}">
+    <style>
+    /* Subscription dropdown styling */
+    .subscription-select {
+        position: relative;
+        width: 100%;
+    }
+
+    .subscription-select .input-box {
+        position: relative;
+        display: flex;
+        align-items: center;
+        width: 100%;
+        min-height: 54px;
+        background: #fbfdff;
+        border: 1px solid #dce6f2;
+        border-radius: 13px;
+        transition: border-color .2s, box-shadow .2s;
+    }
+
+    .subscription-select .input-box:focus-within {
+        border-color: #1688df;
+        box-shadow: 0 0 0 3px rgba(22, 136, 223, .10);
+    }
+
+    .subscription-select .input-box > i {
+        position: absolute;
+        left: 17px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: #8299b2;
+        font-size: 15px;
+        pointer-events: none;
+        z-index: 2;
+    }
+
+    .subscription-select select {
+        appearance: none;
+        -webkit-appearance: none;
+        -moz-appearance: none;
+
+        width: 100%;
+        height: 54px;
+        padding: 0 45px 0 48px !important;
+
+        border: none !important;
+        outline: none !important;
+        background: transparent !important;
+
+        color: #193657;
+        font-family: inherit;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    .subscription-select .select-arrow {
+        position: absolute;
+        right: 18px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: #8299b2;
+        font-size: 13px;
+        pointer-events: none;
+    }
+
+    .subscription-select select:focus {
+        outline: none;
+    }
+
+    .subscription-select select option {
+        color: #193657;
+        background: #ffffff;
+    }
+
+    .subscription-field {
+        margin-top: 20px;
+    }
+</style>
+</head>
+
+<body>
+
+<main class="register-page">
+
+<section class="register-container">
+
+    <aside class="register-left">
+
+        <a class="brand" href="/">
+            <span class="brand-mark">
+                <i class="fa-solid fa-heart-pulse"></i>
+            </span>
+
+            <span>
+                <strong>Diagnora</strong>
+                <small>Laboratory Management</small>
+            </span>
+        </a>
+
+        <div class="left-content">
+
+            <span class="eyebrow">
+                <span class="eyebrow-dot"></span>
+                YOUR LAB, CONNECTED
+            </span>
+
+            <h1>
+                Bring your laboratory workflow
+                <span>into focus.</span>
+            </h1>
+
+            <p>
+                Set up your laboratory workspace to organize
+                patient records, test workflows, billing,
+                and reports in one place.
+            </p>
+
+            <div class="trust-points">
+
+                <div>
+                    <span class="point-icon">
+                        <i class="fa-solid fa-user-shield"></i>
+                    </span>
+                    <span>
+                        <b>Controlled access</b>
+                        <small>Workspace access for your team</small>
+                    </span>
+                </div>
+
+                <div>
+                    <span class="point-icon mint">
+                        <i class="fa-solid fa-layer-group"></i>
+                    </span>
+                    <span>
+                        <b>Connected operations</b>
+                        <small>Core laboratory tasks in one system</small>
+                    </span>
+                </div>
+
+                <div>
+                    <span class="point-icon lilac">
+                        <i class="fa-solid fa-chart-line"></i>
+                    </span>
+                    <span>
+                        <b>Clear daily overview</b>
+                        <small>Keep essential work organized</small>
+                    </span>
+                </div>
+
+            </div>
+
+            <div class="help-note">
+                <i class="fa-regular fa-circle-question"></i>
+                <span>
+                    Already have an account?
+                    <a href="{{ url_for('login') }}">Sign in</a>
+                </span>
+            </div>
+
         </div>
+
+        <div class="left-footer">
+            <span>
+                <i class="fa-solid fa-shield-halved"></i>
+                Designed for clearer workflows
+            </span>
+
+            <span>© 2026 Diagnora</span>
+        </div>
+
+    </aside>
+
+
+    <section class="register-right">
+
+        <div class="form-heading">
+
+            <div class="mobile-brand">
+                <span class="brand-mark">
+                    <i class="fa-solid fa-heart-pulse"></i>
+                </span>
+                <strong>Diagnora</strong>
+            </div>
+
+            <span class="step-label">
+                GET STARTED <span>•</span> LABORATORY SETUP
+            </span>
+
+            <h2>Create your laboratory account</h2>
+
+            <p>
+                Enter your details and select a subscription plan.
+            </p>
+
+        </div>
+
 
         {% with messages = get_flashed_messages(with_categories=true) %}
-          {% if messages %}
-            <div class="flash-container" role="status" aria-live="polite">
-              {% for category, message in messages %}
-                <div class="alert alert-{{ category }}">{{ message }}</div>
-              {% endfor %}
-            </div>
-          {% endif %}
+            {% if messages %}
+                <div class="flash-container">
+                    {% for category, message in messages %}
+                        <div class="alert alert-{{ category }}">
+                            {{ message }}
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
         {% endwith %}
 
-        <form method="POST" action="{{ url_for('register_lab') }}" class="register-form">
-          <div class="form-grid">
-            <div class="field">
-              <label for="lab_name">Laboratory name</label>
-              <div class="input-box"><i class="fa-solid fa-hospital"></i><input id="lab_name" type="text" name="lab_name" placeholder="e.g. Sunrise Diagnostics" autocomplete="organization" required></div>
+
+        <form method="POST"
+              action="{{ url_for('register_lab') }}"
+              class="register-form">
+
+            <div class="form-grid">
+
+                <div class="field">
+                    <label for="lab_name">Laboratory name</label>
+
+                    <div class="input-box">
+                        <i class="fa-solid fa-hospital"></i>
+
+                        <input
+                            id="lab_name"
+                            type="text"
+                            name="lab_name"
+                            placeholder="e.g. Sunrise Diagnostics"
+                            required
+                        >
+                    </div>
+                </div>
+
+
+                <div class="field">
+                    <label for="owner_name">Owner name</label>
+
+                    <div class="input-box">
+                        <i class="fa-solid fa-user"></i>
+
+                        <input
+                            id="owner_name"
+                            type="text"
+                            name="owner_name"
+                            placeholder="Full name"
+                            required
+                        >
+                    </div>
+                </div>
+
+
+                <div class="field">
+                    <label for="mobile">Mobile number</label>
+
+                    <div class="input-box">
+                        <i class="fa-solid fa-phone"></i>
+
+                        <input
+                            id="mobile"
+                            type="tel"
+                            name="mobile"
+                            placeholder="10-digit mobile number"
+                            maxlength="15"
+                            required
+                        >
+                    </div>
+                </div>
+
+
+                <div class="field">
+                    <label for="email">Email address</label>
+
+                    <div class="input-box">
+                        <i class="fa-solid fa-envelope"></i>
+
+                        <input
+                            id="email"
+                            type="email"
+                            name="email"
+                            placeholder="you@laboratory.com"
+                            required
+                        >
+                    </div>
+                </div>
+
+
+                <div class="field field-full">
+                    <label for="address">Laboratory address</label>
+
+                    <div class="input-box">
+                        <i class="fa-solid fa-location-dot"></i>
+
+                        <input
+                            id="address"
+                            type="text"
+                            name="address"
+                            placeholder="Street, area, city"
+                            required
+                        >
+                    </div>
+                </div>
+
+
+                <div class="field field-full">
+                    <label for="username">Admin username</label>
+
+                    <div class="input-box">
+                        <i class="fa-solid fa-user-shield"></i>
+
+                        <input
+                            id="username"
+                            type="text"
+                            name="username"
+                            placeholder="Choose an admin username"
+                            required
+                        >
+                    </div>
+                </div>
+
+
+                <div class="field">
+                    <label for="password">Password</label>
+
+                    <div class="input-box">
+                        <i class="fa-solid fa-lock"></i>
+
+                        <input
+                            id="password"
+                            type="password"
+                            name="password"
+                            placeholder="Create a password"
+                            required
+                        >
+
+                        <button
+                            class="password-toggle"
+                            type="button"
+                            data-toggle-password="password"
+                        >
+                            <i class="fa-regular fa-eye"></i>
+                        </button>
+                    </div>
+                </div>
+
+
+                <div class="field">
+                    <label for="confirm_password">Confirm password</label>
+
+                    <div class="input-box">
+                        <i class="fa-solid fa-lock"></i>
+
+                        <input
+                            id="confirm_password"
+                            type="password"
+                            name="confirm_password"
+                            placeholder="Enter password again"
+                            required
+                        >
+                    </div>
+                </div>
+
             </div>
-            <div class="field">
-              <label for="owner_name">Owner name</label>
-              <div class="input-box"><i class="fa-solid fa-user"></i><input id="owner_name" type="text" name="owner_name" placeholder="Full name" autocomplete="name" required></div>
+
+
+            <hr style="margin:30px 0; border-color:#e5eaf2;">
+
+<h3 style="margin-bottom:8px;">
+    Choose your subscription plan
+</h3>
+
+<p style="color:#718096; margin-bottom:20px;">
+    Select the plan that suits your laboratory.
+</p>
+
+<!-- SUBSCRIPTION PLAN -->
+<div class="field subscription-select">
+
+    <label for="plan_id">Subscription plan</label>
+
+    <div class="input-box">
+
+        <i class="fa-solid fa-crown"></i>
+
+        <select
+            id="plan_id"
+            name="plan_id"
+            required
+        >
+
+            <option value="">Select a plan</option>
+
+            {% for plan in plans %}
+
+                <option
+                    value="{{ plan.id }}"
+                    data-monthly="{{ plan.monthly_price }}"
+                    data-annual="{{ plan.annual_price }}"
+                >
+                    {{ plan.plan_name }}
+                    — ₹{{ "%.2f"|format(plan.monthly_price) }}/month
+                </option>
+
+            {% endfor %}
+
+        </select>
+
+        <i class="fa-solid fa-chevron-down select-arrow"></i>
+
+    </div>
+
+</div>
+
+
+<!-- BILLING CYCLE -->
+<div class="field subscription-select subscription-field">
+
+    <label for="billing_cycle">Billing cycle</label>
+
+    <div class="input-box">
+
+        <i class="fa-solid fa-calendar-days"></i>
+
+        <select
+            id="billing_cycle"
+            name="billing_cycle"
+            required
+        >
+
+            <option value="Monthly">Monthly</option>
+            <option value="Annual">Annual</option>
+
+        </select>
+
+        <i class="fa-solid fa-chevron-down select-arrow"></i>
+
+    </div>
+
+</div>
+
+
+            <div style="
+                background:#f0f6ff;
+                padding:20px;
+                border-radius:12px;
+                margin-top:20px;
+            ">
+
+                <small style="color:#718096;">
+                    Subscription amount
+                </small>
+
+                <h2 id="plan_amount"
+                    style="margin:8px 0;color:#142f63;">
+                    ₹0.00
+                </h2>
+
+                <small style="color:#718096;">
+                    Final amount will be calculated and verified by Diagnora.
+                </small>
+
             </div>
-            <div class="field">
-              <label for="mobile">Mobile number</label>
-              <div class="input-box"><i class="fa-solid fa-phone"></i><input id="mobile" type="tel" name="mobile" placeholder="10-digit mobile number" autocomplete="tel" required></div>
-            </div>
-            <div class="field">
-              <label for="email">Email address</label>
-              <div class="input-box"><i class="fa-solid fa-envelope"></i><input id="email" type="email" name="email" placeholder="you@laboratory.com" autocomplete="email" required></div>
-            </div>
-            <div class="field field-full">
-              <label for="address">Laboratory address</label>
-              <div class="input-box"><i class="fa-solid fa-location-dot"></i><input id="address" type="text" name="address" placeholder="Street, area, city" autocomplete="street-address" required></div>
-            </div>
-            <div class="field field-full">
-              <label for="username">Admin username</label>
-              <div class="input-box"><i class="fa-solid fa-user-shield"></i><input id="username" type="text" name="username" placeholder="Choose an admin username" autocomplete="username" required></div>
-            </div>
-            <div class="field">
-              <label for="password">Password</label>
-              <div class="input-box"><i class="fa-solid fa-lock"></i><input id="password" type="password" name="password" placeholder="Create a password" autocomplete="new-password" required><button class="password-toggle" type="button" data-toggle-password="password" aria-label="Show password"><i class="fa-regular fa-eye"></i></button></div>
-            </div>
-            <div class="field">
-              <label for="confirm_password">Confirm password</label>
-              <div class="input-box"><i class="fa-solid fa-lock"></i><input id="confirm_password" type="password" name="confirm_password" placeholder="Enter password again" autocomplete="new-password" required></div>
-            </div>
-          </div>
-          <button class="submit-button" type="submit">Create laboratory account <i class="fa-solid fa-arrow-right"></i></button>
-          <p class="form-terms">By registering, you confirm that the information provided is accurate.</p>
+
+
+            <button class="submit-button" type="submit">
+
+                Continue to Payment
+
+                <i class="fa-solid fa-arrow-right"></i>
+
+            </button>
+
+
+            <p class="form-terms">
+                Your laboratory account and LAB ID will be created
+                only after successful payment verification.
+            </p>
+
         </form>
-        <div class="bottom-login">Already registered? <a href="{{ url_for('login') }}">Login to Diagnora</a></div>
-      </section>
+
+
+        <div class="bottom-login">
+            Already registered?
+            <a href="{{ url_for('login') }}">Login to Diagnora</a>
+        </div>
+
     </section>
-    
-  </main>
-  <script>
-    document.querySelectorAll('[data-toggle-password]').forEach(function(button) {
-      button.addEventListener('click', function() {
-        const input = document.getElementById(button.dataset.togglePassword);
+
+</section>
+
+</main>
+
+
+<script>
+
+document.querySelectorAll('[data-toggle-password]').forEach(function(button) {
+
+    button.addEventListener('click', function() {
+
+        const input = document.getElementById(
+            button.dataset.togglePassword
+        );
+
         if (!input) return;
+
         const show = input.type === 'password';
+
         input.type = show ? 'text' : 'password';
-        button.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
-        button.innerHTML = show ? '<i class="fa-regular fa-eye-slash"></i>' : '<i class="fa-regular fa-eye"></i>';
-      });
+
+        button.innerHTML = show
+            ? '<i class="fa-regular fa-eye-slash"></i>'
+            : '<i class="fa-regular fa-eye"></i>';
+
     });
-    const year = document.getElementById('year');
-    if (year) year.textContent = new Date().getFullYear();
-  </script>
+
+});
+
+
+const planSelect = document.getElementById("plan_id");
+const cycleSelect = document.getElementById("billing_cycle");
+const amountDisplay = document.getElementById("plan_amount");
+
+
+function updatePlanAmount() {
+
+    const selected = planSelect.options[planSelect.selectedIndex];
+
+    if (!selected || !selected.value) {
+
+        amountDisplay.textContent = "₹0.00";
+        return;
+
+    }
+
+    const cycle = cycleSelect.value;
+
+    const amount = cycle === "Annual"
+        ? selected.dataset.annual
+        : selected.dataset.monthly;
+
+    amountDisplay.textContent =
+        "₹" + Number(amount).toFixed(2);
+
+}
+
+
+planSelect.addEventListener("change", updatePlanAmount);
+
+cycleSelect.addEventListener("change", updatePlanAmount);
+
+
+</script>
+
 </body>
 </html>

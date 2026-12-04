@@ -14,8 +14,8 @@ import json
 import os
 import time
 from pathlib import Path
-from decimal import Decimal
 
+from decimal import Decimal, InvalidOperation
 import pymysql
 from dotenv import load_dotenv
 
@@ -2223,7 +2223,10 @@ def edit_test(test_id):
         db.close()
 
         
-@test_builder_bp.route("/components/edit/<int:component_id>", methods=["GET", "POST"])
+@test_builder_bp.route(
+    "/components/edit/<int:component_id>",
+    methods=["GET", "POST"]
+)
 def edit_component(component_id):
 
     if "lab_id" not in session:
@@ -2232,76 +2235,299 @@ def edit_component(component_id):
     db = get_db()
     cursor = db.cursor(pymysql.cursors.DictCursor)
 
-    cursor.execute("""
-    SELECT
-        rc.*,
-        t.lab_id AS test_lab_id
-    FROM report_components rc
-    JOIN tests t
-        ON rc.test_id=t.id
-    WHERE rc.id=%s
-      AND (
-          %s = 'Developer'
-          OR t.lab_id=%s
-      )
-""", (
-    component_id,
-    session.get("role"),
-    session["lab_id"]
-))
+    try:
 
-    component = cursor.fetchone()
+        # -----------------------------------------
+        # LOAD COMPONENT AND VALIDATE ACCESS
+        # -----------------------------------------
 
-    if not component:
-        flash("Component not found.", "danger")
-        cursor.close()
-        db.close()
-        return redirect(url_for("test_builder.configure_test_list"))
-
-    if request.method == "POST":
         cursor.execute("""
-    UPDATE report_components rc
-    JOIN tests t
-        ON rc.test_id=t.id
-    SET
-        rc.component_name=%s,
-        rc.component_type=%s,
-        rc.display_order=%s
-    WHERE rc.id=%s
-      AND (
-          %s = 'Developer'
-          OR t.lab_id=%s
-      )
-""", (
-    request.form["component_name"],
-    request.form["component_type"],
-    request.form["display_order"],
-    component_id,
-    session.get("role"),
-    session["lab_id"]
-))
-
-        db.commit()
-
-        section_id = component["section_id"]
-
-        cursor.close()
-        db.close()
-
-        flash("Component updated successfully.", "success")
-
-        return redirect(url_for(
-            "test_builder.component_list",
-            section_id=section_id
+            SELECT
+                rc.*,
+                t.lab_id AS test_lab_id
+            FROM report_components rc
+            JOIN tests t
+                ON rc.test_id = t.id
+            WHERE rc.id = %s
+              AND (
+                  %s = 'Developer'
+                  OR t.lab_id = %s
+              )
+        """, (
+            component_id,
+            session.get("role"),
+            session["lab_id"]
         ))
 
-    cursor.close()
-    db.close()
+        component = cursor.fetchone()
 
-    return render_template(
-        "test_builder/edit_component.html",
-        component=component
-    )        
+        if not component:
+            flash("Component not found.", "danger")
+            return redirect(
+                url_for("test_builder.configure_test_list")
+            )
+
+        component_type = component["component_type"].lower()
+
+        # -----------------------------------------
+        # LOAD EXISTING COMPONENT SETTINGS
+        # -----------------------------------------
+
+        cursor.execute("""
+            SELECT setting_key, setting_value
+            FROM report_component_settings
+            WHERE component_id = %s
+        """, (component_id,))
+
+        settings_rows = cursor.fetchall()
+
+        component_settings = {
+            row["setting_key"]: row["setting_value"]
+            for row in settings_rows
+        }
+
+        # -----------------------------------------
+        # LOAD DICTIONARIES
+        # -----------------------------------------
+
+        cursor.execute("""
+            SELECT id, dictionary_name
+            FROM report_dictionaries
+            ORDER BY dictionary_name
+        """)
+
+        dictionaries = cursor.fetchall()
+
+        # -----------------------------------------
+        # HANDLE UPDATE
+        # -----------------------------------------
+
+        if request.method == "POST":
+
+            component_name = request.form.get(
+                "component_name", ""
+            ).strip()
+
+            display_order = request.form.get(
+                "display_order", 1
+            )
+
+            if not component_name:
+                flash("Component name is required.", "danger")
+                return redirect(request.url)
+
+            try:
+                display_order = int(display_order)
+
+                if display_order < 1:
+                    raise ValueError
+
+            except (ValueError, TypeError):
+                flash("Invalid display order.", "danger")
+                return redirect(request.url)
+
+            component_content = component.get(
+                "component_content", ""
+            )
+
+            # -------------------------------------
+            # HEADING
+            # -------------------------------------
+
+            if component_type == "heading":
+
+                component_content = request.form.get(
+                    "heading_text", ""
+                ).strip()
+
+                alignment = request.form.get(
+                    "alignment", "left"
+                )
+
+                if alignment not in ["left", "center", "right"]:
+                    alignment = "left"
+
+            # -------------------------------------
+            # PARAGRAPH / INTERPRETATION
+            # -------------------------------------
+
+            elif component_type in ["paragraph", "interpretation"]:
+
+                mode = request.form.get(
+                    "mode", "static"
+                )
+
+                if mode not in ["static", "dictionary"]:
+                    flash("Invalid content mode.", "danger")
+                    return redirect(request.url)
+
+                if mode == "static":
+
+                    component_content = request.form.get(
+                        "paragraph_text", ""
+                    ).strip()
+
+                else:
+
+                    dictionary_id = request.form.get(
+                        "dictionary_id", ""
+                    ).strip()
+
+                    if not dictionary_id.isdigit():
+                        flash("Please select a valid dictionary.", "danger")
+                        return redirect(request.url)
+
+                    cursor.execute("""
+                        SELECT id
+                        FROM report_dictionaries
+                        WHERE id = %s
+                    """, (int(dictionary_id),))
+
+                    if not cursor.fetchone():
+                        flash("Selected dictionary was not found.", "danger")
+                        return redirect(request.url)
+
+                    component_content = ""
+
+            # -------------------------------------
+            # UPDATE COMPONENT
+            # -------------------------------------
+
+            cursor.execute("""
+                UPDATE report_components
+                SET
+                    component_name = %s,
+                    component_content = %s,
+                    display_order = %s
+                WHERE id = %s
+            """, (
+                component_name,
+                component_content,
+                display_order,
+                component_id
+            ))
+
+            # -------------------------------------
+            # SAVE SETTINGS HELPER
+            # -------------------------------------
+
+            def save_component_setting(key, value):
+
+                cursor.execute("""
+                    SELECT component_id
+                    FROM report_component_settings
+                    WHERE component_id = %s
+                      AND setting_key = %s
+                    LIMIT 1
+                """, (component_id, key))
+
+                existing = cursor.fetchone()
+
+                if existing:
+
+                    cursor.execute("""
+                        UPDATE report_component_settings
+                        SET setting_value = %s
+                        WHERE component_id = %s
+                          AND setting_key = %s
+                    """, (str(value), component_id, key))
+
+                else:
+
+                    cursor.execute("""
+                        INSERT INTO report_component_settings
+                        (
+                            component_id,
+                            setting_key,
+                            setting_value
+                        )
+                        VALUES (%s, %s, %s)
+                    """, (component_id, key, str(value)))
+
+            # -------------------------------------
+            # SAVE HEADING ALIGNMENT
+            # -------------------------------------
+
+            if component_type == "heading":
+
+                save_component_setting(
+                    "alignment",
+                    alignment
+                )
+
+            # -------------------------------------
+            # SAVE PARAGRAPH SETTINGS
+            # -------------------------------------
+
+            elif component_type in ["paragraph", "interpretation"]:
+
+                save_component_setting(
+                    "mode",
+                    mode
+                )
+
+                if mode == "dictionary":
+
+                    save_component_setting(
+                        "dictionary_id",
+                        dictionary_id
+                    )
+
+                else:
+
+                    cursor.execute("""
+                        DELETE FROM report_component_settings
+                        WHERE component_id = %s
+                          AND setting_key = 'dictionary_id'
+                    """, (component_id,))
+
+            db.commit()
+
+            flash(
+                "Component updated successfully.",
+                "success"
+            )
+
+            return redirect(
+                url_for(
+                    "test_builder.component_list",
+                    section_id=component["section_id"]
+                )
+            )
+
+        # -----------------------------------------
+        # RENDER EDIT PAGE
+        # -----------------------------------------
+
+        return render_template(
+            "test_builder/edit_component.html",
+            component=component,
+            component_settings=component_settings,
+            dictionaries=dictionaries
+        )
+
+    except Exception:
+
+        db.rollback()
+        current_app.logger.exception(
+            "Component edit failed | component_id=%s",
+            component_id
+        )
+
+        flash("Component update failed.", "danger")
+
+        return redirect(
+            url_for(
+                "test_builder.component_list",
+                section_id=component["section_id"]
+            ) if 'component' in locals() and component
+            else url_for("test_builder.configure_test_list")
+        )
+
+    finally:
+
+        cursor.close()
+        db.close()        
 ########################################################
 # Edit Reference Range
 ########################################################
@@ -3237,52 +3463,85 @@ def edit_dictionary_result(component_id):
         component_content = component.get("component_content")
 
         try:
-            if component_content:
+         if component_content:
 
-                if isinstance(component_content, str):
-                    content = json.loads(component_content)
-                else:
-                    content = component_content
+          if isinstance(component_content, str):
+            content = json.loads(component_content)
+         else:
+            content = component_content
 
-                if isinstance(content, dict):
-                    raw_dictionary_id = content.get("dictionary_id")
+         if isinstance(content, dict):
+            raw_dictionary_id = content.get("dictionary_id")
 
-                    if raw_dictionary_id is not None:
-                        dictionary_id = int(raw_dictionary_id)
+            if raw_dictionary_id is not None:
+                dictionary_id = int(raw_dictionary_id)
 
         except (ValueError, TypeError, json.JSONDecodeError):
 
-            current_app.logger.exception(
-                "Invalid component_content for component_id=%s",
-                component_id
+         current_app.logger.exception(
+        "Invalid component_content for component_id=%s",
+        component_id
+    )
+
+
+# ======================================================
+# FALLBACK: READ DICTIONARY ID FROM COMPONENT SETTINGS
+# ======================================================
+
+        if not dictionary_id:
+
+         cursor.execute("""
+        SELECT setting_value
+        FROM report_component_settings
+        WHERE component_id = %s
+          AND setting_key = 'dictionary_id'
+        LIMIT 1
+    """, (component_id,))
+
+        dictionary_row = cursor.fetchone()
+
+        if dictionary_row and dictionary_row.get("setting_value"):
+
+         try:
+            dictionary_id = int(
+                dictionary_row["setting_value"]
             )
 
-        current_app.logger.info(
-            "DICTIONARY ID DEBUG | component_id=%s | "
-            "component_content=%r | dictionary_id=%r",
-            component_id,
-            component_content,
-            dictionary_id
-        )
+         except (ValueError, TypeError):
+            dictionary_id = None
 
-        # ======================================================
-        # 5. VALIDATE DICTIONARY ID
-        # ======================================================
+
+# ======================================================
+# DEBUG LOG
+# ======================================================
+
+        current_app.logger.info(
+    "DICTIONARY ID DEBUG | component_id=%s | "
+    "component_content=%r | dictionary_id=%r",
+    component_id,
+    component_content,
+    dictionary_id
+)
+
+
+# ======================================================
+# 5. VALIDATE DICTIONARY ID
+# ======================================================
 
         if not dictionary_id or dictionary_id <= 0:
 
-            flash(
-                "Dictionary ID is missing or invalid. "
-                "Please check the component configuration.",
-                "danger"
-            )
+         flash(
+        "Dictionary ID is missing or invalid. "
+        "Please check the component configuration.",
+        "danger"
+    )
 
-            return redirect(
-                url_for(
-                    "test_builder.component_list",
-                    section_id=component["section_id"]
-                )
-            )
+         return redirect(
+        url_for(
+            "test_builder.component_list",
+            section_id=component["section_id"]
+        )
+    )
 
         # ======================================================
         # 6. LOAD ASSOCIATED DICTIONARY
@@ -3556,6 +3815,24 @@ def edit_dictionary_result(component_id):
                 current_app.logger.exception(
                     "Database rollback failed."
                 )
+        # FALLBACK: READ DICTIONARY ID FROM COMPONENT SETTINGS
+        if not dictionary_id:
+
+         cursor.execute("""
+        SELECT setting_value
+        FROM report_component_settings
+        WHERE component_id = %s
+          AND setting_key = 'dictionary_id'
+        LIMIT 1
+    """, (component_id,))
+
+        dictionary_row = cursor.fetchone()
+
+        if dictionary_row and dictionary_row.get("setting_value"):
+         try:
+            dictionary_id = int(dictionary_row["setting_value"])
+         except (ValueError, TypeError):
+            dictionary_id = None
 
         current_app.logger.exception(
             "Error loading Dictionary Result editor "
@@ -3759,5 +4036,557 @@ def edit_parameter(parameter_id):
 
     finally:
 
+        cursor.close()
+        db.close()
+@test_builder_bp.route(
+    "/dictionary-reference-ranges/<int:component_id>"
+)
+def dictionary_reference_range_list(component_id):
+
+    if "lab_id" not in session:
+        return redirect(url_for("login"))
+
+    db = get_db()
+    cursor = db.cursor(pymysql.cursors.DictCursor)
+    current_app.logger.info(
+    "DICT REF DEBUG | role=%r | lab_id=%r | user_id=%r",
+    session.get("role"),
+    session.get("lab_id"),
+    session.get("user_id")
+)
+    try:
+        cursor.execute("""
+            SELECT
+                rc.id,
+                rc.component_name,
+                rc.component_type,
+                rc.section_id,
+                ts.section_name,
+                t.test_name,
+                t.lab_id AS test_lab_id
+            FROM report_components rc
+            JOIN test_sections ts
+                ON rc.section_id = ts.id
+            JOIN tests t
+                ON rc.test_id = t.id
+            WHERE rc.id = %s
+              AND rc.component_type = 'dictionary_result'
+              AND (
+                    %s = 'Developer'
+                    OR t.lab_id = %s
+                    OR t.lab_id IS NULL
+              )
+        """, (
+            component_id,
+            session.get("role"),
+            session.get("lab_id")
+        ))
+
+        component = cursor.fetchone()
+        current_app.logger.info(
+    "DICT REF COMPONENT | component_id=%s | result=%r",
+    component_id,
+    component
+)
+        if not component:
+            flash("Dictionary Result component not found.", "danger")
+            return redirect(url_for("test_builder.configure_test_list"))
+
+        cursor.execute("""
+            SELECT *
+            FROM dictionary_component_reference_ranges
+            WHERE component_id = %s
+            ORDER BY age_from, id
+        """, (component_id,))
+
+        ranges = cursor.fetchall()
+
+        return render_template(
+            "test_builder/dictionary_reference_ranges.html",
+            parameter=component,
+            ranges=ranges
+        )
+
+    except Exception:
+        current_app.logger.exception(
+            "Dictionary reference range list failed | Component=%s",
+            component_id
+        )
+        current_app.logger.exception(
+    "DICT REF ROUTE ERROR"
+)
+        flash("Unable to load reference ranges.", "danger")
+        return redirect(
+            url_for(
+                "test_builder.component_list",
+                section_id=component["section_id"]
+            ) if "component" in locals() and component
+            else url_for("test_builder.configure_test_list")
+        )
+
+    finally:
+        cursor.close()
+        db.close()
+@test_builder_bp.route(
+    "/dictionary-reference-ranges/add/<int:component_id>",
+    methods=["GET", "POST"]
+)
+def add_dictionary_reference_range(component_id):
+
+    if "lab_id" not in session:
+        return redirect(url_for("login"))
+
+    db = get_db()
+    cursor = db.cursor(pymysql.cursors.DictCursor)
+
+    try:
+        # Load component and verify access
+        cursor.execute("""
+            SELECT
+                rc.id,
+                rc.component_name,
+                rc.component_type,
+                rc.section_id,
+                ts.section_name,
+                t.test_name,
+                t.lab_id AS test_lab_id
+            FROM report_components rc
+            JOIN test_sections ts
+                ON rc.section_id = ts.id
+            JOIN tests t
+                ON rc.test_id = t.id
+            WHERE rc.id = %s
+              AND rc.component_type = 'dictionary_result'
+              AND (
+                    %s = 'Developer'
+                    OR t.lab_id = %s
+                    OR t.lab_id IS NULL
+              )
+        """, (
+            component_id,
+            session.get("role"),
+            session.get("lab_id")
+        ))
+
+        component = cursor.fetchone()
+
+        if not component:
+            flash("Component not found or access denied.", "danger")
+            return redirect(url_for("test_builder.configure_test_list"))
+
+        if request.method == "POST":
+
+            def decimal_or_none(value):
+                value = (value or "").strip()
+                return Decimal(value) if value else None
+
+            try:
+                age_from = decimal_or_none(request.form.get("age_from"))
+                age_to = decimal_or_none(request.form.get("age_to"))
+
+                lower_value = decimal_or_none(request.form.get("lower_value"))
+                upper_value = decimal_or_none(request.form.get("upper_value"))
+
+                critical_low = decimal_or_none(request.form.get("critical_low"))
+                critical_high = decimal_or_none(request.form.get("critical_high"))
+
+            except (InvalidOperation, ValueError):
+                flash("Please enter valid numeric values.", "danger")
+                return render_template(
+                    "test_builder/add_dictionary_reference_range.html",
+                    parameter=component
+                )
+
+            gender = request.form.get("gender", "").strip()
+            age_unit = request.form.get("age_unit", "").strip()
+
+            reference_text = (
+                request.form.get("reference_text", "").strip() or None
+            )
+
+            interpretation = (
+                request.form.get("interpretation", "").strip() or None
+            )
+
+            if gender not in ("Male", "Female", "Both"):
+                flash("Invalid gender selection.", "danger")
+                return render_template(
+                    "test_builder/add_dictionary_reference_range.html",
+                    parameter=component
+                )
+
+            if age_unit not in ("Day", "Month", "Year"):
+                flash("Invalid age unit.", "danger")
+                return render_template(
+                    "test_builder/add_dictionary_reference_range.html",
+                    parameter=component
+                )
+
+            if age_from is not None and age_to is not None and age_from > age_to:
+                flash("Starting age cannot exceed ending age.", "danger")
+                return render_template(
+                    "test_builder/add_dictionary_reference_range.html",
+                    parameter=component
+                )
+
+            if lower_value is not None and upper_value is not None and lower_value > upper_value:
+                flash("Lower value cannot exceed upper value.", "danger")
+                return render_template(
+                    "test_builder/add_dictionary_reference_range.html",
+                    parameter=component
+                )
+
+            if critical_low is not None and critical_high is not None and critical_low > critical_high:
+                flash("Critical low cannot exceed critical high.", "danger")
+                return render_template(
+                    "test_builder/add_dictionary_reference_range.html",
+                    parameter=component
+                )
+
+            cursor.execute("""
+                INSERT INTO dictionary_component_reference_ranges
+                (
+                    component_id,
+                    gender,
+                    age_from,
+                    age_to,
+                    age_unit,
+                    lower_value,
+                    upper_value,
+                    critical_low,
+                    critical_high,
+                    reference_text,
+                    interpretation
+                )
+                VALUES
+                (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """, (
+                component_id,
+                gender,
+                age_from,
+                age_to,
+                age_unit,
+                lower_value,
+                upper_value,
+                critical_low,
+                critical_high,
+                reference_text,
+                interpretation
+            ))
+
+            db.commit()
+
+            flash("Dictionary reference range added successfully.", "success")
+
+            return redirect(
+                url_for(
+                    "test_builder.dictionary_reference_range_list",
+                    component_id=component_id
+                )
+            )
+
+        return render_template(
+            "test_builder/add_dictionary_reference_range.html",
+            parameter=component
+        )
+
+    except Exception:
+        db.rollback()
+
+        current_app.logger.exception(
+            "Dictionary reference range add failed | Component=%s",
+            component_id
+        )
+
+        flash("Unable to save reference range.", "danger")
+
+        return redirect(
+            url_for(
+                "test_builder.dictionary_reference_range_list",
+                component_id=component_id
+            )
+        )
+
+    finally:
+        cursor.close()
+        db.close()
+@test_builder_bp.route(
+    "/dictionary-reference-ranges/edit/<int:range_id>",
+    methods=["GET", "POST"]
+)
+def edit_dictionary_reference_range(range_id):
+
+    if "lab_id" not in session:
+        return redirect(url_for("login"))
+
+    db = get_db()
+    cursor = db.cursor(pymysql.cursors.DictCursor)
+
+    try:
+        # Load reference range and verify access
+        cursor.execute("""
+            SELECT
+                dcr.*,
+                rc.component_name,
+                rc.component_type,
+                rc.id AS component_id,
+                rc.section_id,
+                ts.section_name,
+                t.test_name,
+                t.lab_id AS test_lab_id
+            FROM dictionary_component_reference_ranges dcr
+            JOIN report_components rc
+                ON dcr.component_id = rc.id
+            JOIN test_sections ts
+                ON rc.section_id = ts.id
+            JOIN tests t
+                ON rc.test_id = t.id
+            WHERE dcr.id = %s
+              AND rc.component_type = 'dictionary_result'
+              AND (
+                    %s = 'Developer'
+                    OR t.lab_id = %s
+                    OR t.lab_id IS NULL
+              )
+        """, (
+            range_id,
+            session.get("role"),
+            session.get("lab_id")
+        ))
+
+        reference = cursor.fetchone()
+
+        if not reference:
+            flash("Reference range not found or access denied.", "danger")
+            return redirect(
+                url_for("test_builder.configure_test_list")
+            )
+
+        component = {
+            "id": reference["component_id"],
+            "component_name": reference["component_name"],
+            "section_name": reference["section_name"],
+            "test_name": reference["test_name"]
+        }
+
+        if request.method == "POST":
+
+            def decimal_or_none(value):
+                value = (value or "").strip()
+                return Decimal(value) if value else None
+
+            try:
+                age_from = decimal_or_none(request.form.get("age_from"))
+                age_to = decimal_or_none(request.form.get("age_to"))
+
+                lower_value = decimal_or_none(request.form.get("lower_value"))
+                upper_value = decimal_or_none(request.form.get("upper_value"))
+
+                critical_low = decimal_or_none(request.form.get("critical_low"))
+                critical_high = decimal_or_none(request.form.get("critical_high"))
+
+            except (InvalidOperation, ValueError):
+                flash("Please enter valid numeric values.", "danger")
+                return render_template(
+                    "test_builder/add_dictionary_reference_range.html",
+                    parameter=component,
+                    reference=reference,
+                    edit_mode=True
+                )
+
+            gender = request.form.get("gender", "").strip()
+            age_unit = request.form.get("age_unit", "").strip()
+
+            reference_text = (
+                request.form.get("reference_text", "").strip() or None
+            )
+
+            interpretation = (
+                request.form.get("interpretation", "").strip() or None
+            )
+
+            if gender not in ("Male", "Female", "Both"):
+                flash("Invalid gender selection.", "danger")
+                return render_template(
+                    "test_builder/add_dictionary_reference_range.html",
+                    parameter=component,
+                    reference=reference,
+                    edit_mode=True
+                )
+
+            if age_unit not in ("Day", "Month", "Year"):
+                flash("Invalid age unit.", "danger")
+                return render_template(
+                    "test_builder/add_dictionary_reference_range.html",
+                    parameter=component,
+                    reference=reference,
+                    edit_mode=True
+                )
+
+            if age_from is not None and age_to is not None and age_from > age_to:
+                flash("Starting age cannot exceed ending age.", "danger")
+                return render_template(
+                    "test_builder/add_dictionary_reference_range.html",
+                    parameter=component,
+                    reference=reference,
+                    edit_mode=True
+                )
+
+            if lower_value is not None and upper_value is not None and lower_value > upper_value:
+                flash("Lower value cannot exceed upper value.", "danger")
+                return render_template(
+                    "test_builder/add_dictionary_reference_range.html",
+                    parameter=component,
+                    reference=reference,
+                    edit_mode=True
+                )
+
+            if critical_low is not None and critical_high is not None and critical_low > critical_high:
+                flash("Critical low cannot exceed critical high.", "danger")
+                return render_template(
+                    "test_builder/add_dictionary_reference_range.html",
+                    parameter=component,
+                    reference=reference,
+                    edit_mode=True
+                )
+
+            cursor.execute("""
+                UPDATE dictionary_component_reference_ranges
+                SET
+                    gender = %s,
+                    age_from = %s,
+                    age_to = %s,
+                    age_unit = %s,
+                    lower_value = %s,
+                    upper_value = %s,
+                    critical_low = %s,
+                    critical_high = %s,
+                    reference_text = %s,
+                    interpretation = %s
+                WHERE id = %s
+            """, (
+                gender,
+                age_from,
+                age_to,
+                age_unit,
+                lower_value,
+                upper_value,
+                critical_low,
+                critical_high,
+                reference_text,
+                interpretation,
+                range_id
+            ))
+
+            db.commit()
+
+            flash("Reference range updated successfully.", "success")
+
+            return redirect(
+                url_for(
+                    "test_builder.dictionary_reference_range_list",
+                    component_id=reference["component_id"]
+                )
+            )
+
+        return render_template(
+            "test_builder/add_dictionary_reference_range.html",
+            parameter=component,
+            reference=reference,
+            edit_mode=True
+        )
+
+    except Exception:
+        db.rollback()
+
+        current_app.logger.exception(
+            "Dictionary reference range edit failed | Range=%s",
+            range_id
+        )
+
+        flash("Unable to update reference range.", "danger")
+
+        return redirect(
+            url_for("test_builder.configure_test_list")
+        )
+
+    finally:
+        cursor.close()
+        db.close()
+@test_builder_bp.route(
+    "/dictionary-reference-ranges/delete/<int:range_id>",
+    methods=["POST"]
+)
+def delete_dictionary_reference_range(range_id):
+
+    if "lab_id" not in session:
+        return redirect(url_for("login"))
+
+    db = get_db()
+    cursor = db.cursor(pymysql.cursors.DictCursor)
+
+    try:
+        cursor.execute("""
+            SELECT
+                dcr.id,
+                dcr.component_id,
+                rc.section_id
+            FROM dictionary_component_reference_ranges dcr
+            JOIN report_components rc
+                ON dcr.component_id = rc.id
+            JOIN tests t
+                ON rc.test_id = t.id
+            WHERE dcr.id = %s
+              AND rc.component_type = 'dictionary_result'
+              AND (
+                    %s = 'Developer'
+                    OR t.lab_id = %s
+                    OR t.lab_id IS NULL
+              )
+        """, (
+            range_id,
+            session.get("role"),
+            session.get("lab_id")
+        ))
+
+        reference = cursor.fetchone()
+
+        if not reference:
+            flash("Reference range not found or access denied.", "danger")
+            return redirect(
+                url_for("test_builder.configure_test_list")
+            )
+
+        cursor.execute("""
+            DELETE FROM dictionary_component_reference_ranges
+            WHERE id = %s
+        """, (range_id,))
+
+        db.commit()
+
+        flash("Reference range deleted successfully.", "success")
+
+        return redirect(
+            url_for(
+                "test_builder.dictionary_reference_range_list",
+                component_id=reference["component_id"]
+            )
+        )
+
+    except Exception:
+        db.rollback()
+
+        current_app.logger.exception(
+            "Dictionary reference range deletion failed | Range=%s",
+            range_id
+        )
+
+        flash("Unable to delete reference range.", "danger")
+
+        return redirect(
+            url_for("test_builder.configure_test_list")
+        )
+
+    finally:
         cursor.close()
         db.close()

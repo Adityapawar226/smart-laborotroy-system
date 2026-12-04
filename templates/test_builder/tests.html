@@ -236,6 +236,9 @@ Department Tests
 
     <td class="no-print">
 
+    {% if (role == "Developer" and test.lab_id is none)
+          or (role != "Developer" and test.lab_id == lab_code) %}
+
         <a
             href="{{ url_for(
                 'test_builder.configure_test',
@@ -246,17 +249,19 @@ Department Tests
             Components
         </a>
 
-        <a
-            href="{{ url_for(
-                'test_builder.edit_test',
-                test_id=test.id
-            ) }}"
-            class="btn btn-warning btn-sm"
-        >
-            Edit
-        </a>
+    {% endif %}
 
-    </td>
+    <a
+        href="{{ url_for(
+            'test_builder.edit_test',
+            test_id=test.id
+        ) }}"
+        class="btn btn-warning btn-sm"
+    >
+        Edit
+    </a>
+
+</td>
 
 </tr>
 

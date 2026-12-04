@@ -458,6 +458,39 @@ style="text-decoration: none; color: inherit; cursor: pointer;">
     </span>
 
 </a>
+<a href="{{ url_for('super_admin_subscription_payments') }}"
+   class="quick-action">
+
+    <i class="bi bi-wallet2 green-icon"></i>
+
+    <strong>Payment Verification</strong>
+
+    <span>
+        Review UPI payment requests, verify transactions and activate subscriptions.
+    </span>
+
+</a>
+<a href="{{ url_for('super_admin_lab_registrations') }}"
+   class="quick-action">
+
+    <i class="bi bi-building-add orange-icon"></i>
+
+    <strong>
+        New Laboratory Registrations
+
+        {% if pending_registrations > 0 %}
+            <span class="badge bg-danger">
+                {{ pending_registrations }} New
+            </span>
+        {% endif %}
+    </strong>
+
+    <span>
+        Review applications, verify registration payments
+        and manage new laboratory accounts.
+    </span>
+
+</a>
 <a href="{{ url_for('super_admin_broadcasts') }}"
    class="quick-action">
 

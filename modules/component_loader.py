@@ -416,7 +416,29 @@ def load_component(
 
         component_data["dropdown_options"] = dictionary_values
         component_data["dictionary_values"] = dictionary_values
+        # =========================================
+# DICTIONARY COMPONENT REFERENCE RANGE
+# =========================================
+        dictionary_reference = {}
+        if component_type in (
+    "dictionary_result",
+    "dictionary",
+):
 
+         dictionary_reference = _load_dictionary_reference_range(
+        cursor,
+        component_id,
+        patient_age,
+        patient_gender,
+    )
+        
+        component_data.update(dictionary_reference)
+
+        print(
+        "[DICTIONARY REFERENCE LOADED]",
+        "Component:", component_id,
+        "Reference:", dictionary_reference
+    )
     # Load parameter definitions.
     cursor.execute(
         """
@@ -644,3 +666,115 @@ def load_component(
         )
 
     return component_data
+def _load_dictionary_reference_range(
+    cursor,
+    component_id,
+    patient_age=None,
+    patient_gender=None,
+):
+    """
+    Select the best matching dictionary reference range
+    based on patient gender and age.
+    """
+
+    cursor.execute("""
+        SELECT
+            id,
+            component_id,
+            gender,
+            age_from,
+            age_to,
+            age_unit,
+            lower_value,
+            upper_value,
+            critical_low,
+            critical_high,
+            reference_text,
+            interpretation
+        FROM dictionary_component_reference_ranges
+        WHERE component_id = %s
+        ORDER BY id DESC
+    """, (component_id,))
+
+    rows = cursor.fetchall() or []
+
+    candidates = []
+
+    for row in rows:
+
+        gender_match, gender_specificity = _gender_matches(
+            row.get("gender"),
+            patient_gender
+        )
+
+        if not gender_match:
+            continue
+
+        age_value = _age_in_range_unit(
+            patient_age,
+            row.get("age_unit")
+        )
+
+        age_from = row.get("age_from")
+        age_to = row.get("age_to")
+
+        if age_value is not None:
+
+            if age_from is not None and age_value < float(age_from):
+                continue
+
+            if age_to is not None and age_value > float(age_to):
+                continue
+
+        elif age_from is not None or age_to is not None:
+            continue
+
+        if age_from is not None and age_to is not None:
+            age_span = float(age_to) - float(age_from)
+        else:
+            age_span = float("inf")
+
+        candidates.append((
+            gender_specificity,
+            age_span,
+            row
+        ))
+
+    if not candidates:
+        return {}
+
+    candidates.sort(
+        key=lambda item: (
+            -item[0],
+            item[1]
+        )
+    )
+
+    selected = candidates[0][2]
+
+    lower = selected.get("lower_value")
+    upper = selected.get("upper_value")
+
+    if lower is not None and upper is not None:
+        normal_range = f"{_format_number(lower)} - {_format_number(upper)}"
+    elif lower is not None:
+        normal_range = f">= {_format_number(lower)}"
+    elif upper is not None:
+        normal_range = f"<= {_format_number(upper)}"
+    else:
+        normal_range = ""
+
+    return {
+        "reference_range_id": selected.get("id"),
+        "reference_text": selected.get("reference_text") or "",
+        "reference_range": normal_range,
+        "reference_lower": lower,
+        "reference_upper": upper,
+        "critical_low": selected.get("critical_low"),
+        "critical_high": selected.get("critical_high"),
+        "interpretation": selected.get("interpretation") or "",
+        "gender": selected.get("gender"),
+        "age_from": selected.get("age_from"),
+        "age_to": selected.get("age_to"),
+        "age_unit": selected.get("age_unit"),
+    }

@@ -1,0 +1,495 @@
+{% extends "base.html" %}
+
+{% block title %}Payment Verification | Diagnora{% endblock %}
+
+{% block extra_css %}
+<style>
+    .payment-page {
+        padding: 24px;
+    }
+
+    .page-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 15px;
+        margin-bottom: 25px;
+    }
+
+    .page-header h2 {
+        color: #172b4d;
+        font-weight: 700;
+        margin: 0;
+    }
+
+    .page-header p {
+        color: #718096;
+        margin: 6px 0 0;
+    }
+
+    .stats-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 16px;
+        margin-bottom: 25px;
+    }
+
+    .stat-card {
+        background: #fff;
+        padding: 20px;
+        border-radius: 13px;
+        border: 1px solid #edf0f5;
+        box-shadow: 0 3px 14px rgba(0,0,0,.05);
+    }
+
+    .stat-card .label {
+        color: #718096;
+        font-size: 13px;
+        margin-bottom: 10px;
+    }
+
+    .stat-card h3 {
+        color: #172b4d;
+        font-size: 27px;
+        font-weight: 750;
+        margin: 0;
+    }
+
+    .stat-icon {
+        font-size: 23px;
+        margin-bottom: 12px;
+    }
+
+    .blue { color: #3273dc; }
+    .orange { color: #e58b20; }
+    .green { color: #239b70; }
+    .red { color: #d64545; }
+
+    .payment-panel {
+        background: #fff;
+        padding: 22px;
+        border-radius: 14px;
+        border: 1px solid #edf0f5;
+        box-shadow: 0 3px 14px rgba(0,0,0,.05);
+    }
+
+    .panel-heading {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 20px;
+    }
+
+    .panel-heading h4 {
+        color: #172b4d;
+        font-weight: 700;
+        margin: 0;
+    }
+
+    .table-wrapper {
+        overflow-x: auto;
+    }
+
+    .payment-table {
+        width: 100%;
+        min-width: 1150px;
+        border-collapse: collapse;
+    }
+
+    .payment-table th {
+        background: #f5f7fb;
+        color: #53627a;
+        font-size: 12px;
+        padding: 13px;
+        text-align: left;
+        white-space: nowrap;
+    }
+
+    .payment-table td {
+        padding: 14px 13px;
+        border-bottom: 1px solid #edf0f5;
+        color: #344054;
+        font-size: 13px;
+        vertical-align: middle;
+    }
+
+    .lab-name {
+        font-weight: 700;
+        color: #172b4d;
+    }
+
+    .sub-text {
+        display: block;
+        font-size: 11px;
+        color: #8993a4;
+        margin-top: 4px;
+    }
+
+    .status-badge {
+        display: inline-block;
+        padding: 5px 10px;
+        border-radius: 20px;
+        font-size: 11px;
+        font-weight: 700;
+    }
+
+    .status-pending {
+        background: #fff2d6;
+        color: #925f00;
+    }
+
+    .status-successful {
+        background: #e3f8ed;
+        color: #18794e;
+    }
+
+    .status-rejected,
+    .status-failed {
+        background: #feecec;
+        color: #b42318;
+    }
+
+    .status-refunded {
+        background: #e8f1ff;
+        color: #2457a7;
+    }
+
+    .action-form {
+        margin-bottom: 7px;
+    }
+
+    .btn-approve,
+    .btn-reject {
+        border: none;
+        padding: 7px 11px;
+        border-radius: 6px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        width: 100%;
+    }
+
+    .btn-approve {
+        background: #198754;
+        color: white;
+    }
+
+    .btn-reject {
+        background: #dc3545;
+        color: white;
+    }
+
+    .btn-approve:hover { background: #146c43; }
+    .btn-reject:hover { background: #bb2d3b; }
+
+    .remark {
+        max-width: 180px;
+        font-size: 11px;
+        color: #718096;
+        white-space: normal;
+    }
+
+    .empty-state {
+        text-align: center;
+        padding: 35px !important;
+        color: #718096 !important;
+    }
+
+    @media(max-width: 900px) {
+        .stats-grid {
+            grid-template-columns: repeat(2, 1fr);
+        }
+    }
+
+    @media(max-width: 600px) {
+        .payment-page {
+            padding: 12px;
+        }
+
+        .stats-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+</style>
+{% endblock %}
+
+
+{% block content %}
+
+<div class="payment-page">
+
+    <!-- HEADER -->
+    <div class="page-header">
+        <div>
+            <h2>
+                <i class="bi bi-wallet2"></i>
+                Payment Verification
+            </h2>
+            <p>Review and verify laboratory subscription payments.</p>
+        </div>
+
+        <a href="{{ url_for('super_admin_dashboard') }}"
+           class="btn btn-outline-primary">
+            <i class="bi bi-arrow-left"></i>
+            Dashboard
+        </a>
+    </div>
+
+
+    <!-- FLASH MESSAGES -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            {% for category, message in messages %}
+                <div class="alert alert-{{ category }} alert-dismissible fade show">
+                    {{ message }}
+                    <button type="button"
+                            class="btn-close"
+                            data-bs-dismiss="alert"></button>
+                </div>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+
+
+    <!-- STATISTICS -->
+    <div class="stats-grid">
+
+        <div class="stat-card">
+            <div class="stat-icon blue">
+                <i class="bi bi-receipt"></i>
+            </div>
+            <div class="label">Total Requests</div>
+            <h3>{{ total_payments|default(0) }}
+</h3>
+        </div>
+
+        <div class="stat-card">
+            <div class="stat-icon orange">
+                <i class="bi bi-hourglass-split"></i>
+            </div>
+            <div class="label">Pending Verification</div>
+            <h3>{{ pending_payments|default(0) }}
+</h3>
+        </div>
+
+        <div class="stat-card">
+            <div class="stat-icon green">
+                <i class="bi bi-check-circle"></i>
+            </div>
+            <div class="label">Successful Payments</div>
+            <h3>{{ successful_payments|default(0) }}
+</h3>
+        </div>
+
+        <div class="stat-card">
+            <div class="stat-icon red">
+                <i class="bi bi-x-circle"></i>
+            </div>
+            <div class="label">Rejected Payments</div>
+            <h3>{{ rejected_payments|default(0) }}</h3>
+        </div>
+
+    </div>
+
+
+    <!-- PAYMENT TABLE -->
+    <div class="payment-panel">
+
+        <div class="panel-heading">
+            <h4>
+                <i class="bi bi-list-check"></i>
+                Subscription Payment Requests
+            </h4>
+
+            <span class="text-muted small">
+                Latest payment requests first
+            </span>
+        </div>
+
+        <div class="table-wrapper">
+
+            <table class="payment-table">
+
+                <thead>
+                    <tr>
+                        <th>Payment ID</th>
+                        <th>Laboratory</th>
+                        <th>Plan</th>
+                        <th>Amount</th>
+                        <th>Transaction Reference</th>
+                        <th>Submitted On</th>
+                        <th>Status</th>
+                        <th>Admin Remark</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                    {% for payment in payments %}
+
+                    <tr>
+
+                        <td>
+                            #{{ payment.id }}
+                        </td>
+
+                        <td>
+                            <span class="lab-name">
+                                {{ payment.lab_name }}
+                            </span>
+                            <span class="sub-text">
+                                {{ payment.lab_id }}
+                            </span>
+                        </td>
+
+                        <td>
+                            {{ payment.plan_name or '—' }}
+                            <span class="sub-text">
+                                {{ payment.billing_cycle or '—' }}
+                            </span>
+                        </td>
+
+                        <td>
+                            <strong>
+                                ₹{{ "%.2f"|format(payment.amount|float) }}
+                            </strong>
+                        </td>
+
+                        <td>
+                            <strong>{{ payment.transaction_reference or '—' }}</strong>
+                            <span class="sub-text">
+                                {{ payment.payment_method or 'UPI' }}
+                            </span>
+                        </td>
+
+                        <td>
+                            {{ payment.created_at.strftime('%d-%m-%Y %I:%M %p')
+                               if payment.created_at else '—' }}
+                        </td>
+
+                        <td>
+                            <span class="status-badge
+                                {% if payment.status == 'Pending' %}
+                                    status-pending
+                                {% elif payment.status == 'Successful' %}
+                                    status-successful
+                                {% elif payment.status == 'Rejected' %}
+                                    status-rejected
+                                {% elif payment.status == 'Failed' %}
+                                    status-failed
+                                {% else %}
+                                    status-refunded
+                                {% endif %}">
+                                {{ payment.status }}
+                            </span>
+                        </td>
+
+                        <td>
+                            <div class="remark">
+                                {{ payment.admin_remark or '—' }}
+                            </div>
+                        </td>
+
+                        <td>
+
+                            {% if payment.status == 'Pending' %}
+
+                            <form method="POST"
+                                  action="{{ url_for(
+    'approve_subscription_payment',
+    payment_id=payment.id
+) }}"
+                                  class="action-form"
+                                  onsubmit="return confirm(
+                                      'Have you verified the actual UPI/bank credit? Approve this payment?'
+                                  );">
+
+                                <button type="submit"
+                                        class="btn-approve">
+                                    <i class="bi bi-check-circle"></i>
+                                    Approve
+                                </button>
+
+                            </form>
+
+
+                            <form method="POST"
+                                  action="{{ url_for(
+    'reject_subscription_payment',
+    payment_id=payment.id
+) }}"
+                                  onsubmit="return validateReject(this);">
+
+                                <input type="hidden"
+                                       name="admin_remark"
+                                       value="">
+
+                                <button type="submit"
+                                        class="btn-reject">
+                                    <i class="bi bi-x-circle"></i>
+                                    Reject
+                                </button>
+
+                            </form>
+
+                            {% else %}
+
+                                <span class="text-muted small">
+                                    Verified
+                                </span>
+
+                            {% endif %}
+
+                        </td>
+
+                    </tr>
+
+                    {% else %}
+
+                    <tr>
+                        <td colspan="9" class="empty-state">
+                            <i class="bi bi-inbox fs-2 d-block mb-2"></i>
+                            No payment requests found.
+                        </td>
+                    </tr>
+
+                    {% endfor %}
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+<script>
+function validateReject(form) {
+
+    const remark = prompt(
+        "Enter the reason for rejecting this payment:"
+    );
+
+    if (remark === null) {
+        return false;
+    }
+
+    if (remark.trim().length < 3) {
+        alert("Please enter a valid rejection reason.");
+        return false;
+    }
+
+    form.querySelector('[name="admin_remark"]').value = remark.trim();
+
+    return confirm("Are you sure you want to reject this payment?");
+}
+</script>
+
+{% endblock %}

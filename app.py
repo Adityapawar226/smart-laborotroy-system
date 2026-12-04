@@ -4,7 +4,11 @@ from flask import Flask, render_template, request, redirect, url_for, session, f
 import time
 import json
 import pymysql
-from datetime import datetime
+import calendar
+from datetime import datetime, timezone
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 from werkzeug.utils import secure_filename
 from flask import abort
@@ -17,6 +21,9 @@ from functools import wraps
 from modules.test_builder import test_builder_bp
 import uuid
 import math
+import bcrypt
+from decimal import Decimal, InvalidOperation
+from urllib.parse import urlencode
 import cloudinary
 import cloudinary.uploader
 import cloudinary.api
@@ -65,7 +72,13 @@ from modules.formula_handler import (
 import os
 import redis
 from dotenv import load_dotenv
+import os
+from urllib.parse import quote
 
+PUBLIC_BASE_URL = os.getenv(
+    "PUBLIC_BASE_URL",
+    "http://127.0.0.1:5000"
+).rstrip("/")
 load_dotenv()
 
 redis_client = redis.Redis(
@@ -168,10 +181,204 @@ cloudinary.config(
 # PASSWORD RESET EMAIL CONFIGURATION
 # ============================================================
 
+IST = ZoneInfo("Asia/Kolkata")
 
 
+def to_ist(value, fmt="%d-%m-%Y %I:%M:%S %p"):
 
-  
+    if not value:
+        return "-"
+
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError:
+            return value
+
+    # MySQL DATETIME values are assumed to be UTC
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+
+    return value.astimezone(IST).strftime(fmt)
+
+
+app.jinja_env.filters["ist_datetime"] = to_ist
+@app.before_request
+def check_laboratory_subscription():
+
+    # Routes accessible without subscription
+    allowed_endpoints = {
+        "login",
+        "logout",
+        "subscription_expired",
+        "subscription_payment_status",
+        "static"
+    }
+
+    endpoint = request.endpoint
+
+    # Allow static files and specified public routes
+    if endpoint in allowed_endpoints:
+        return None
+
+    # Ignore requests without an authenticated session.
+    # Existing login_required decorators handle authentication.
+    if not session.get("user_id"):
+        return None
+
+    # Developer account does not require subscription
+    if session.get("role") == "Developer":
+        return None
+
+    lab_id = session.get("lab_id")
+
+    if not lab_id:
+        session.clear()
+        return redirect(url_for("login"))
+
+    db = None
+    cursor = None
+
+    try:
+
+        db = get_db()
+        cursor = db.cursor()
+
+        # Check laboratory status and subscription validity
+        cursor.execute("""
+            SELECT
+                l.status AS lab_status,
+
+                EXISTS (
+                    SELECT 1
+                    FROM lab_subscriptions ls
+                    WHERE ls.lab_id = l.lab_id
+                      AND ls.status IN ('Trial', 'Active')
+                      AND ls.start_date <= CURDATE()
+                      AND ls.end_date >= CURDATE()
+                ) AS has_valid_subscription
+
+            FROM laboratories l
+
+            WHERE l.lab_id = %s
+
+            LIMIT 1
+        """, (lab_id,))
+
+        result = cursor.fetchone()
+
+        # Laboratory does not exist
+        if not result:
+            session.clear()
+            return redirect(url_for("login"))
+
+        # Laboratory inactive
+        if result["lab_status"] != "Active":
+            return "Laboratory account is inactive.", 403
+
+        # Subscription expired or unavailable
+        if not result["has_valid_subscription"]:
+
+            flash(
+                "Your subscription has expired. "
+                "Please renew your plan to continue.",
+                "warning"
+            )
+
+            return redirect(
+                url_for("subscription_expired")
+            )
+
+        return None
+
+    except Exception:
+
+        app.logger.exception(
+            "SUBSCRIPTION MIDDLEWARE ERROR | Lab ID=%s",
+            lab_id
+        )
+
+        # Fail closed if subscription status cannot be verified.
+        return "Unable to verify subscription. Please try again later.", 503
+
+    finally:
+
+        if cursor:
+            cursor.close()
+
+        if db:
+            db.close()
+
+def calculate_registration_end_date(start_date, billing_cycle):
+    """
+    Calculate an inclusive subscription end date.
+    """
+
+    months = 1 if billing_cycle == "Monthly" else 12
+
+    target_month = start_date.month + months
+    target_year = start_date.year + (target_month - 1) // 12
+    target_month = (target_month - 1) % 12 + 1
+
+    last_day = calendar.monthrange(
+        target_year,
+        target_month
+    )[1]
+
+    next_date = date(
+        target_year,
+        target_month,
+        min(start_date.day, last_day)
+    )
+
+    return next_date - timedelta(days=1)
+
+
+def allocate_new_lab_id(cursor):
+    """
+    Allocate a unique LAB ID.
+
+    Reuse released LAB IDs first.
+    Otherwise generate the next numeric LAB ID.
+    """
+
+    cursor.execute("""
+        SELECT lab_code
+        FROM released_lab_codes
+        ORDER BY CAST(SUBSTRING(lab_code, 4) AS UNSIGNED) ASC
+        LIMIT 1
+        FOR UPDATE
+    """)
+
+    released_code = cursor.fetchone()
+
+    if released_code:
+
+        lab_id = released_code["lab_code"]
+
+        cursor.execute("""
+            DELETE FROM released_lab_codes
+            WHERE lab_code = %s
+        """, (lab_id,))
+
+        return lab_id
+
+    cursor.execute("""
+        SELECT COALESCE(
+            MAX(
+                CAST(SUBSTRING(lab_id, 4) AS UNSIGNED)
+            ),
+            0
+        ) AS max_code
+        FROM laboratories
+        WHERE lab_id REGEXP '^LAB[0-9]+$'
+    """)
+
+    result = cursor.fetchone()
+
+    next_number = int(result["max_code"]) + 1
+
+    return f"LAB{next_number:04d}"
 def execute_timed(cursor, query_name, sql, params=None):
     """Execute an SQL query and log its execution time."""
     start_time = time.perf_counter()
@@ -437,7 +644,9 @@ def setup_developer():
     """
     return "Not Found", 404
 
-@app.route("/", methods=["GET", "POST"])
+@app.route("/")
+def home():
+    return render_template("landing.html")
 @app.route("/login", methods=["GET", "POST"])
 def login():
 
@@ -835,48 +1044,108 @@ def logout():
 @app.route("/register-lab", methods=["GET", "POST"])
 def register_lab():
 
-    if request.method == "GET":
-        return render_template("register_lab.html")
-
     db = get_db()
     cursor = db.cursor()
 
-    lock_name = "diagnora_lab_id_allocation_lock"
-    lock_acquired = False
-
     try:
-        # ==========================================
-        # FORM DATA
-        # ==========================================
+        if request.method == "GET":
 
-        lab_name = request.form["lab_name"].strip()
-        owner_name = request.form["owner_name"].strip()
-        mobile = request.form["mobile"].strip()
-        email = request.form["email"].strip().lower()
-        address = request.form["address"].strip()
-        username = request.form["username"].strip()
-        password = request.form["password"]
-        confirm_password = request.form["confirm_password"]
+            cursor.execute("""
+                SELECT id, plan_name, monthly_price, annual_price
+                FROM subscription_plans
+                WHERE status = 'Active'
+                ORDER BY monthly_price ASC
+            """)
 
-        # ==========================================
-        # PASSWORD VALIDATION
-        # ==========================================
+            plans = cursor.fetchall()
+
+            return render_template(
+                "register_lab.html",
+                plans=plans
+            )
+
+        # -----------------------------
+        # GET FORM DATA
+        # -----------------------------
+
+        lab_name = request.form.get("lab_name", "").strip()
+        owner_name = request.form.get("owner_name", "").strip()
+        mobile = request.form.get("mobile", "").strip()
+        email = request.form.get("email", "").strip().lower()
+        address = request.form.get("address", "").strip()
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        confirm_password = request.form.get("confirm_password", "")
+
+        plan_id = request.form.get("plan_id", "").strip()
+        billing_cycle = request.form.get("billing_cycle", "").strip()
+
+        # -----------------------------
+        # BASIC VALIDATION
+        # -----------------------------
+
+        if not all([
+            lab_name, owner_name, mobile, email,
+            address, username, password,
+            confirm_password, plan_id, billing_cycle
+        ]):
+            flash("Please fill in all required fields.", "danger")
+            return redirect(url_for("register_lab"))
 
         if password != confirm_password:
             flash("Passwords do not match.", "danger")
             return redirect(url_for("register_lab"))
 
         if len(password) < 8:
-            flash("Password must be at least 8 characters.", "danger")
+            flash("Password must contain at least 8 characters.", "danger")
             return redirect(url_for("register_lab"))
 
-        hashed_password = bcrypt.generate_password_hash(
-            password
-        ).decode("utf-8")
+        if billing_cycle not in ("Monthly", "Annual"):
+            flash("Invalid billing cycle.", "danger")
+            return redirect(url_for("register_lab"))
 
-        # ==========================================
-        # USERNAME DUPLICATE CHECK
-        # ==========================================
+        if not mobile.isdigit() or len(mobile) != 10:
+            flash("Enter a valid 10-digit mobile number.", "danger")
+            return redirect(url_for("register_lab"))
+
+        try:
+            plan_id = int(plan_id)
+        except ValueError:
+            flash("Invalid subscription plan.", "danger")
+            return redirect(url_for("register_lab"))
+
+        # -----------------------------
+        # CHECK PLAN AND PRICE
+        # -----------------------------
+
+        cursor.execute("""
+            SELECT id, plan_name, monthly_price, annual_price
+            FROM subscription_plans
+            WHERE id = %s AND status = 'Active'
+            LIMIT 1
+        """, (plan_id,))
+
+        plan = cursor.fetchone()
+
+        if not plan:
+            flash("Selected subscription plan is unavailable.", "danger")
+            return redirect(url_for("register_lab"))
+
+        amount = Decimal(
+            str(
+                plan["monthly_price"]
+                if billing_cycle == "Monthly"
+                else plan["annual_price"]
+            )
+        )
+
+        if amount <= 0:
+            flash("Selected plan does not have a valid price.", "danger")
+            return redirect(url_for("register_lab"))
+
+        # -----------------------------
+        # CHECK EXISTING ACCOUNT
+        # -----------------------------
 
         cursor.execute("""
             SELECT id
@@ -886,250 +1155,331 @@ def register_lab():
         """, (username,))
 
         if cursor.fetchone():
-            flash("Username already exists.", "danger")
+            flash("This username is already registered.", "danger")
             return redirect(url_for("register_lab"))
-
-        # ==========================================
-        # EMAIL DUPLICATE CHECK
-        # ==========================================
 
         cursor.execute("""
             SELECT id
-            FROM laboratories
-            WHERE email = %s
-            AND lab_name = %s
+            FROM users
+            WHERE username = %s
             LIMIT 1
-        """, (email, lab_name))
+        """, (username,))
 
         if cursor.fetchone():
-            flash(
-                "This laboratory is already registered with this email.",
-                "danger"
-            )
+            flash("This username is already in use.", "danger")
             return redirect(url_for("register_lab"))
-
-        # ==========================================
-        # MOBILE DUPLICATE CHECK
-        # ==========================================
 
         cursor.execute("""
             SELECT id
-            FROM laboratories
-            WHERE mobile = %s
-            AND lab_name = %s
+            FROM lab_registration_requests
+            WHERE username = %s
+              AND status IN ('Draft', 'Pending')
             LIMIT 1
-        """, (mobile, lab_name))
+        """, (username,))
 
         if cursor.fetchone():
             flash(
-                "This laboratory is already registered with this mobile number.",
-                "danger"
+                "A registration request with this username is already pending.",
+                "warning"
             )
             return redirect(url_for("register_lab"))
 
-        # ==========================================
-        # BEGIN TRANSACTION
-        # ==========================================
+        # -----------------------------
+        # CHECK DUPLICATE LAB DETAILS
+        # -----------------------------
+
+        
+
+        # -----------------------------
+        # HASH PASSWORD
+        # -----------------------------
+
+        hashed_password = bcrypt.generate_password_hash(
+    password
+).decode("utf-8")
+
+        # -----------------------------
+        # CREATE DRAFT REQUEST
+        # -----------------------------
 
         db.begin()
 
-        # ==========================================
-        # ACQUIRE LAB ID ALLOCATION LOCK
-        # ==========================================
-
         cursor.execute("""
-            SELECT GET_LOCK(%s, 10)
-        """, (lock_name,))
-
-        lock_result = cursor.fetchone()
-
-        if not lock_result or lock_result[0] != 1:
-            raise Exception(
-                "Could not acquire Lab ID allocation lock. "
-                "Please try again."
-            )
-
-        lock_acquired = True
-
-        # ==========================================
-        # CHECK RELEASED LAB IDs
-        # ==========================================
-
-        cursor.execute("""
-            SELECT lab_code
-            FROM released_lab_codes
-            ORDER BY CAST(SUBSTRING(lab_code, 4) AS UNSIGNED) ASC
-            LIMIT 1
-        """)
-
-        released_row = cursor.fetchone()
-
-        if released_row:
-
-            # Reuse smallest released Lab ID
-            lab_id = released_row[0]
-
-            cursor.execute("""
-                DELETE FROM released_lab_codes
-                WHERE lab_code = %s
-            """, (lab_id,))
-
-        else:
-
-            # ======================================
-            # GENERATE NEXT SEQUENTIAL LAB ID
-            # ======================================
-
-            cursor.execute("""
-                SELECT MAX(
-                    CAST(SUBSTRING(lab_id, 4) AS UNSIGNED)
-                )
-                FROM laboratories
-            """)
-
-            row = cursor.fetchone()
-
-            if row and row[0] is not None:
-                next_no = int(row[0]) + 1
-            else:
-                next_no = 1
-
-            lab_id = f"LAB{next_no:04d}"
-
-        # ==========================================
-        # INSERT LABORATORY
-        # ==========================================
-
-        cursor.execute("""
-            INSERT INTO laboratories
-            (
-                lab_id,
+            INSERT INTO lab_registration_requests (
                 lab_name,
                 owner_name,
                 mobile,
                 email,
                 address,
                 username,
-                password
+                password,
+                plan_id,
+                billing_cycle,
+                amount,
+                status
             )
-            VALUES
-            (%s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'Draft')
         """, (
-            lab_id,
             lab_name,
             owner_name,
             mobile,
             email,
             address,
             username,
-            hashed_password
-        ))
-
-        # ==========================================
-        # INSERT LAB ADMIN USER
-        # ==========================================
-
-        cursor.execute("""
-            INSERT INTO users
-            (
-                lab_id,
-                username,
-                password,
-                email,
-                mobile,
-                role,
-                status
-            )
-            VALUES
-            (%s, %s, %s, %s, %s, %s, %s)
-        """, (
-            lab_id,
-            username.lower(),
             hashed_password,
-            email,
-            mobile,
-            "Admin",
-            "Active"
+            plan_id,
+            billing_cycle,
+            amount
         ))
 
-        # ==========================================
-        # INSERT DEFAULT LAB SETTINGS
-        # ==========================================
-
-        cursor.execute("""
-            INSERT INTO lab_settings
-            (
-                lab_id,
-                lab_name,
-                owner_name,
-                mobile,
-                email,
-                address,
-                patient_prefix,
-                receipt_prefix
-            )
-            VALUES
-            (%s, %s, %s, %s, %s, %s, %s, %s)
-        """, (
-            lab_id,
-            lab_name,
-            owner_name,
-            mobile,
-            email,
-            address,
-            "PAT",
-            "RCPT"
-        ))
-
-        # ==========================================
-        # COMMIT TRANSACTION
-        # ==========================================
+        registration_id = cursor.lastrowid
+        session["pending_registration_id"] = registration_id
 
         db.commit()
 
-        return render_template(
-            "registration_success.html",
-            lab_id=lab_id,
-            username=username
+        return redirect(
+            url_for(
+                "registration_payment",
+                registration_id=registration_id
+            )
         )
 
-    except Exception as e:
-
+    except Exception:
         db.rollback()
-
-        app.logger.exception(
-            "Laboratory registration failed"
-        )
-
-        flash(
-            "Laboratory registration failed. Please try again.",
-            "danger"
-        )
-
+        app.logger.exception("LAB REGISTRATION ERROR")
+        flash("Something went wrong. Please try again.", "danger")
         return redirect(url_for("register_lab"))
 
     finally:
+        cursor.close()
+        db.close()
+@app.route("/registration-payment/<int:registration_id>", methods=["GET"])
+def registration_payment(registration_id):
 
-        # ==========================================
-        # RELEASE ADVISORY LOCK
-        # ==========================================
+    db = get_db()
+    cursor = db.cursor()
 
-        if lock_acquired:
-            try:
-                cursor.execute("""
-                    SELECT RELEASE_LOCK(%s)
-                """, (lock_name,))
-            except Exception:
-                app.logger.exception(
-                    "Failed to release Lab ID allocation lock"
+    try:
+        cursor.execute("""
+            SELECT
+                r.id,
+                r.lab_name,
+                r.owner_name,
+                r.plan_id,
+                r.billing_cycle,
+                r.amount,
+                r.status,
+                p.plan_name
+            FROM lab_registration_requests r
+            JOIN subscription_plans p
+                ON p.id = r.plan_id
+            WHERE r.id = %s
+            LIMIT 1
+        """, (registration_id,))
+
+        registration = cursor.fetchone()
+
+        if not registration:
+            return "Registration not found.", 404
+
+        if registration["status"] != "Draft":
+            return redirect(
+                url_for(
+                    "registration_payment_status",
+                    registration_id=registration_id
                 )
+            )
 
+        upi_id = "7020405885@ybl"
+
+        upi_params = {
+            "pa": upi_id,
+            "pn": "Diagnora",
+            "am": str(registration["amount"]),
+            "cu": "INR",
+            "tn": f"Diagnora Registration {registration_id}"
+        }
+
+        upi_link = "upi://pay?" + urlencode(upi_params)
+
+        return render_template(
+            "registration_payment.html",
+            registration=registration,
+            upi_id=upi_id,
+            upi_link=upi_link
+        )
+
+    finally:
         cursor.close()
         db.close()
 
+@app.route(
+    "/submit-registration-payment/<int:registration_id>",
+    methods=["POST"]
+)
+def submit_registration_payment(registration_id):
 
+    transaction_reference = request.form.get(
+        "transaction_reference", ""
+    ).strip()
 
+    if not 6 <= len(transaction_reference) <= 150:
+        flash("Enter a valid transaction reference.", "danger")
+        return redirect(
+            url_for(
+                "registration_payment",
+                registration_id=registration_id
+            )
+        )
 
+    db = get_db()
+    cursor = db.cursor()
+
+    try:
+        db.begin()
+
+        cursor.execute("""
+            SELECT id, status
+            FROM lab_registration_requests
+            WHERE id = %s
+            FOR UPDATE
+        """, (registration_id,))
+
+        registration = cursor.fetchone()
+
+        if not registration:
+            db.rollback()
+            return "Registration not found.", 404
+
+        if registration["status"] != "Draft":
+            db.rollback()
+            flash("This registration request is no longer editable.", "warning")
+            return redirect(
+                url_for(
+                    "registration_payment_status",
+                    registration_id=registration_id
+                )
+            )
+
+        # Check existing registration payment references.
+        cursor.execute("""
+            SELECT id
+            FROM lab_registration_requests
+            WHERE transaction_reference = %s
+            LIMIT 1
+        """, (transaction_reference,))
+
+        if cursor.fetchone():
+            db.rollback()
+            flash("This transaction reference has already been submitted.", "danger")
+            return redirect(
+                url_for(
+                    "registration_payment",
+                    registration_id=registration_id
+                )
+            )
+
+        # Check existing subscription payment references.
+        cursor.execute("""
+            SELECT id
+            FROM subscription_payments
+            WHERE transaction_reference = %s
+            LIMIT 1
+        """, (transaction_reference,))
+
+        if cursor.fetchone():
+            db.rollback()
+            flash("This transaction reference has already been used.", "danger")
+            return redirect(
+                url_for(
+                    "registration_payment",
+                    registration_id=registration_id
+                )
+            )
+
+        cursor.execute("""
+            UPDATE lab_registration_requests
+            SET
+                transaction_reference = %s,
+                status = 'Pending'
+            WHERE id = %s
+        """, (
+            transaction_reference,
+            registration_id
+        ))
+
+        db.commit()
+
+        return redirect(
+            url_for(
+                "registration_payment_status",
+                registration_id=registration_id
+            )
+        )
+
+    except Exception:
+        db.rollback()
+        app.logger.exception("REGISTRATION PAYMENT SUBMISSION ERROR")
+        flash("Unable to submit payment details.", "danger")
+
+        return redirect(
+            url_for(
+                "registration_payment",
+                registration_id=registration_id
+            )
+        )
+
+    finally:
+        cursor.close()
+        db.close()
+@app.route(
+    "/registration-payment-status/<int:registration_id>",
+    methods=["GET"]
+)
+def registration_payment_status(registration_id):
+
+    if session.get("pending_registration_id") != registration_id:
+        return "Unauthorized access.", 403
+
+    db = get_db()
+    cursor = db.cursor()
+
+    try:
+        cursor.execute("""
+            SELECT
+                r.id,
+                r.lab_name,
+                r.owner_name,
+                r.username,
+                r.billing_cycle,
+                r.amount,
+                r.transaction_reference,
+                r.status,
+                r.lab_id,
+                r.admin_remark,
+                r.created_at,
+                r.verified_at,
+                p.plan_name
+            FROM lab_registration_requests r
+            JOIN subscription_plans p
+                ON p.id = r.plan_id
+            WHERE r.id = %s
+            LIMIT 1
+        """, (registration_id,))
+
+        registration = cursor.fetchone()
+
+        if not registration:
+            return "Registration not found.", 404
+
+        return render_template(
+            "registration_payment_status.html",
+            registration=registration
+        )
+
+    finally:
+        cursor.close()
+        db.close()
 @app.route("/dashboard")
 @login_required
 @role_required("Developer", "Admin", "Technician")
@@ -4302,7 +4652,19 @@ def view_report(patient_id):
         db.close()
 
 
+def generate_public_report_url(token):
 
+    if not token:
+        raise ValueError("Report QR token is missing.")
+
+    base_url = PUBLIC_BASE_URL
+
+    # Encode token safely for use in a URL path
+    encoded_token = quote(str(token), safe="")
+
+    return (
+        f"{base_url}/public-report/{encoded_token}"
+    )
 # ============================================================
 # PUBLIC REPORT - QR CODE ACCESS
 # ============================================================
@@ -8047,7 +8409,17 @@ def super_admin_dashboard():
             LIMIT 10
         """)
         recent_subscriptions = cursor.fetchall()
+        # ----------------------------------------------------
+# 8. Pending Laboratory Registrations
+# ----------------------------------------------------
 
+        cursor.execute("""
+    SELECT COUNT(*) AS pending_registrations
+    FROM lab_registration_requests
+    WHERE status = 'Pending'
+""")
+
+        pending_registrations = cursor.fetchone()["pending_registrations"]
         current_time = datetime.now().strftime(
             "%d %B %Y | %I:%M %p"
         )
@@ -8061,9 +8433,79 @@ def super_admin_dashboard():
             expiring_soon=expiring_soon,
             recent_labs=recent_labs,
             recent_subscriptions=recent_subscriptions,
+            pending_registrations=pending_registrations,
             current_time=current_time,
             lab_settings=None
         )
+
+    finally:
+        cursor.close()
+        db.close()
+@app.route("/super-admin/lab-registrations")
+@login_required
+@role_required("Developer")
+def super_admin_lab_registrations():
+
+    db = get_db()
+    cursor = db.cursor()
+
+    try:
+        cursor.execute("""
+            SELECT
+                r.id,
+                r.lab_name,
+                r.owner_name,
+                r.mobile,
+                r.email,
+                r.address,
+                r.username,
+                r.plan_id,
+                r.billing_cycle,
+                r.amount,
+                r.transaction_reference,
+                r.status,
+                r.admin_remark,
+                r.created_at,
+                p.plan_name
+            FROM lab_registration_requests r
+            LEFT JOIN subscription_plans p
+                ON p.id = r.plan_id
+            ORDER BY
+                CASE
+                    WHEN r.status = 'Pending' THEN 1
+                    WHEN r.status = 'Draft' THEN 2
+                    WHEN r.status = 'Rejected' THEN 3
+                    ELSE 4
+                END,
+                r.id DESC
+        """)
+
+        registrations = cursor.fetchall()
+
+        cursor.execute("""
+            SELECT
+                COUNT(*) AS total_requests,
+                SUM(status = 'Pending') AS pending_requests,
+                SUM(status = 'Approved') AS approved_requests,
+                SUM(status = 'Rejected') AS rejected_requests,
+                SUM(status = 'Draft') AS draft_requests
+            FROM lab_registration_requests
+        """)
+
+        stats = cursor.fetchone()
+
+        return render_template(
+            "super_admin_lab_registrations.html",
+            registrations=registrations,
+            stats=stats
+        )
+
+    except Exception:
+        app.logger.exception(
+            "SUPER ADMIN LAB REGISTRATION LIST ERROR"
+        )
+        flash("Unable to load laboratory registrations.", "danger")
+        return redirect(url_for("super_admin_dashboard"))
 
     finally:
         cursor.close()
@@ -8443,6 +8885,26 @@ def super_admin_plans():
     finally:
         cursor.close()
         db.close()
+import calendar
+from datetime import date
+from datetime import timedelta
+def calculate_subscription_end_date(start_date, billing_cycle):
+
+    months = 1 if billing_cycle == "Monthly" else 12
+
+    month_index = start_date.month - 1 + months
+
+    year = start_date.year + month_index // 12
+    month = month_index % 12 + 1
+
+    day = min(
+        start_date.day,
+        calendar.monthrange(year, month)[1]
+    )
+
+    next_date = date(year, month, day)
+
+    return next_date - timedelta(days=1)
 @app.route("/super-admin/plans/create", methods=["GET", "POST"])
 @login_required
 @role_required("Developer")
@@ -8975,9 +9437,1528 @@ def super_admin_broadcasts():
     finally:
         cursor.close()
         db.close()
+@app.route("/subscription-expired", methods=["GET", "POST"])
+@login_required
+def subscription_expired():
 
+    # Developer does not require a subscription
+    if session.get("role") == "Developer":
+        return redirect(url_for("super_admin_dashboard"))
 
+    lab_id = session.get("lab_id")
 
+    if not lab_id:
+        session.clear()
+        return redirect(url_for("login"))
+
+    db = get_db()
+    cursor = db.cursor()
+
+    try:
+
+        # ==========================================
+        # 1. FETCH LABORATORY
+        # ==========================================
+
+        cursor.execute("""
+            SELECT
+                lab_id,
+                lab_name,
+                owner_name,
+                status
+            FROM laboratories
+            WHERE lab_id = %s
+            LIMIT 1
+        """, (lab_id,))
+
+        lab = cursor.fetchone()
+
+        if not lab or lab["status"] != "Active":
+            return "Laboratory account is inactive.", 403
+
+        # ==========================================
+        # 2. FETCH LATEST SUBSCRIPTION
+        # ==========================================
+
+        cursor.execute("""
+            SELECT
+                ls.id,
+                ls.plan_id,
+                ls.start_date,
+                ls.end_date,
+                ls.status,
+                sp.plan_name
+
+            FROM lab_subscriptions ls
+
+            LEFT JOIN subscription_plans sp
+                ON sp.id = ls.plan_id
+
+            WHERE ls.lab_id = %s
+
+            ORDER BY ls.id DESC
+            LIMIT 1
+        """, (lab_id,))
+
+        subscription = cursor.fetchone()
+
+        # ==========================================
+        # 3. CHECK VALID SUBSCRIPTION
+        # ==========================================
+
+        cursor.execute("""
+            SELECT id
+            FROM lab_subscriptions
+            WHERE lab_id = %s
+              AND status IN ('Trial', 'Active')
+              AND start_date <= CURDATE()
+              AND end_date >= CURDATE()
+            ORDER BY id DESC
+            LIMIT 1
+        """, (lab_id,))
+
+        active_subscription = cursor.fetchone()
+
+        if active_subscription:
+            return redirect(url_for("dashboard"))
+
+        # ==========================================
+        # 4. FETCH AVAILABLE PLANS
+        # ==========================================
+
+        cursor.execute("""
+            SELECT
+                id,
+                plan_name,
+                description,
+                monthly_price,
+                annual_price,
+                max_users,
+                max_patients_per_month,
+                analyzer_integration
+
+            FROM subscription_plans
+
+            WHERE status = 'Active'
+
+            ORDER BY monthly_price ASC
+        """)
+
+        plans = cursor.fetchall()
+
+        # ==========================================
+        # 5. SUBMIT PAYMENT REQUEST
+        # ==========================================
+
+        if request.method == "POST":
+
+            plan_id = request.form.get(
+                "plan_id", ""
+            ).strip()
+
+            billing_cycle = request.form.get(
+                "billing_cycle", ""
+            ).strip()
+
+            transaction_reference = request.form.get(
+                "transaction_reference", ""
+            ).strip()
+
+            # --------------------------------------
+            # VALIDATE INPUT
+            # --------------------------------------
+
+            if not all([
+                plan_id,
+                billing_cycle,
+                transaction_reference
+            ]):
+
+                raise ValueError(
+                    "Please complete all payment details."
+                )
+
+            if not plan_id.isdigit():
+
+                raise ValueError(
+                    "Invalid subscription plan."
+                )
+
+            if billing_cycle not in ("Monthly", "Annual"):
+
+                raise ValueError(
+                    "Invalid billing cycle."
+                )
+
+            if not 6 <= len(transaction_reference) <= 150:
+
+                raise ValueError(
+                    "Transaction reference must contain "
+                    "between 6 and 150 characters."
+                )
+
+            # --------------------------------------
+            # START TRANSACTION
+            # --------------------------------------
+
+            db.begin()
+
+            # --------------------------------------
+            # LOCK LABORATORY
+            # --------------------------------------
+
+            cursor.execute("""
+                SELECT lab_id, status
+                FROM laboratories
+                WHERE lab_id = %s
+                FOR UPDATE
+            """, (lab_id,))
+
+            locked_lab = cursor.fetchone()
+
+            if not locked_lab or locked_lab["status"] != "Active":
+
+                raise ValueError(
+                    "Laboratory is missing or inactive."
+                )
+
+            # --------------------------------------
+            # RECHECK SUBSCRIPTION
+            # --------------------------------------
+
+            cursor.execute("""
+                SELECT id
+                FROM lab_subscriptions
+                WHERE lab_id = %s
+                  AND status IN ('Trial', 'Active')
+                  AND start_date <= CURDATE()
+                  AND end_date >= CURDATE()
+                LIMIT 1
+                FOR UPDATE
+            """, (lab_id,))
+
+            if cursor.fetchone():
+
+                raise ValueError(
+                    "Your laboratory already has a valid subscription."
+                )
+
+            # --------------------------------------
+            # VERIFY PLAN
+            # --------------------------------------
+
+            cursor.execute("""
+                SELECT
+                    id,
+                    monthly_price,
+                    annual_price
+
+                FROM subscription_plans
+
+                WHERE id = %s
+                  AND status = 'Active'
+
+                FOR UPDATE
+            """, (int(plan_id),))
+
+            plan = cursor.fetchone()
+
+            if not plan:
+
+                raise ValueError(
+                    "Selected subscription plan is unavailable."
+                )
+
+            # --------------------------------------
+            # CALCULATE AMOUNT SERVER-SIDE
+            # --------------------------------------
+
+            if billing_cycle == "Monthly":
+
+                amount = Decimal(
+                    str(plan["monthly_price"])
+                )
+
+            else:
+
+                amount = Decimal(
+                    str(plan["annual_price"])
+                )
+
+            if amount <= Decimal("0.00"):
+
+                raise ValueError(
+                    "Invalid subscription price."
+                )
+
+            # --------------------------------------
+            # CHECK DUPLICATE TRANSACTION REFERENCE
+            # --------------------------------------
+
+            cursor.execute("""
+                SELECT id
+                FROM subscription_payments
+                WHERE transaction_reference = %s
+                LIMIT 1
+            """, (transaction_reference,))
+
+            if cursor.fetchone():
+
+                raise ValueError(
+                    "This transaction reference has already been submitted."
+                )
+
+            # --------------------------------------
+            # PREVENT MULTIPLE PENDING REQUESTS
+            # --------------------------------------
+
+            cursor.execute("""
+                SELECT id
+                FROM subscription_payments
+                WHERE lab_id = %s
+                  AND status = 'Pending'
+                LIMIT 1
+                FOR UPDATE
+            """, (lab_id,))
+
+            if cursor.fetchone():
+
+                raise ValueError(
+                    "You already have a payment request "
+                    "under verification."
+                )
+
+            # --------------------------------------
+            # INSERT PAYMENT REQUEST
+            # --------------------------------------
+
+            cursor.execute("""
+                INSERT INTO subscription_payments (
+                    lab_id,
+                    plan_id,
+                    billing_cycle,
+                    subscription_id,
+                    amount,
+                    payment_method,
+                    transaction_reference,
+                    status
+                )
+
+                VALUES (
+                    %s, %s, %s, NULL,
+                    %s, 'UPI', %s, 'Pending'
+                )
+            """, (
+                lab_id,
+                int(plan_id),
+                billing_cycle,
+                amount,
+                transaction_reference
+            ))
+
+            # --------------------------------------
+            # COMMIT
+            # --------------------------------------
+
+            db.commit()
+
+            app.logger.info(
+    "PAYMENT REQUEST CREATED | Lab=%s | Plan=%s",
+    lab_id,
+    plan_id
+)
+
+            return redirect(
+    url_for("subscription_payment_status")
+)
+
+        # ==========================================
+        # 6. FETCH LATEST PAYMENT
+        # ==========================================
+
+        cursor.execute("""
+            SELECT
+                id,
+                amount,
+                transaction_reference,
+                status,
+                created_at,
+                admin_remark
+
+            FROM subscription_payments
+
+            WHERE lab_id = %s
+
+            ORDER BY id DESC
+
+            LIMIT 1
+        """, (lab_id,))
+
+        latest_payment = cursor.fetchone()
+
+        # ==========================================
+        # 7. DISPLAY SUBSCRIPTION PAGE
+        # ==========================================
+
+        subscription_end_date = (
+            subscription["end_date"]
+            if subscription
+            else None
+        )
+
+        return render_template(
+            "subscription_expired.html",
+
+            lab_name=lab["lab_name"],
+            lab_id=lab["lab_id"],
+
+            subscription_end_date=subscription_end_date,
+
+            plans=plans,
+
+            latest_payment=latest_payment
+        )
+
+    except ValueError as e:
+
+        db.rollback()
+
+        flash(str(e), "danger")
+
+        return redirect(
+            url_for("subscription_expired")
+        )
+
+    except Exception:
+
+        db.rollback()
+
+        app.logger.exception(
+            "SUBSCRIPTION PAGE ERROR | Lab ID=%s",
+            lab_id
+        )
+
+        return "Unable to process subscription request.", 500
+
+    finally:
+
+        cursor.close()
+        db.close()
+@app.route("/super-admin/subscription-payments")
+@login_required
+@role_required("Developer")
+def super_admin_subscription_payments():
+
+    db = get_db()
+    cursor = db.cursor()
+
+    try:
+
+        # Fetch all payment requests
+        cursor.execute("""
+            SELECT
+                p.id,
+                p.lab_id,
+                l.lab_name,
+                l.owner_name,
+                l.mobile,
+                p.plan_id,
+                sp.plan_name,
+                p.billing_cycle,
+                p.amount,
+                p.payment_method,
+                p.transaction_reference,
+                p.status,
+                p.payment_date,
+                p.created_at,
+                p.verified_at,
+                p.admin_remark
+
+            FROM subscription_payments p
+
+            JOIN laboratories l
+                ON l.lab_id = p.lab_id
+
+            LEFT JOIN subscription_plans sp
+                ON sp.id = p.plan_id
+
+            ORDER BY
+                CASE
+                    WHEN p.status = 'Pending' THEN 0
+                    ELSE 1
+                END,
+                p.created_at DESC
+        """)
+
+        payments = cursor.fetchall()
+
+        # Fetch payment statistics
+        cursor.execute("""
+            SELECT
+                COUNT(*) AS total_payments,
+
+                COALESCE(SUM(
+                    CASE WHEN status = 'Pending'
+                    THEN 1 ELSE 0 END
+                ), 0) AS pending_payments,
+
+                COALESCE(SUM(
+                    CASE WHEN status = 'Successful'
+                    THEN 1 ELSE 0 END
+                ), 0) AS successful_payments,
+
+                COALESCE(SUM(
+                    CASE WHEN status = 'Rejected'
+                    THEN 1 ELSE 0 END
+                ), 0) AS rejected_payments
+
+            FROM subscription_payments
+        """)
+
+        statistics = cursor.fetchone()
+
+        # Pass statistics individually to the template
+        return render_template(
+            "super_admin_subscription_payments.html",
+            payments=payments,
+
+            total_payments=statistics["total_payments"],
+            pending_payments=statistics["pending_payments"],
+            successful_payments=statistics["successful_payments"],
+            rejected_payments=statistics["rejected_payments"]
+        )
+
+    except Exception:
+
+        app.logger.exception(
+            "Error loading subscription payments"
+        )
+
+        return "Unable to load payment requests.", 500
+
+    finally:
+
+        cursor.close()
+        db.close()
+@app.route(
+    "/super-admin/subscription-payments/<int:payment_id>/approve",
+    methods=["POST"]
+)
+@login_required
+@role_required("Developer")
+def approve_subscription_payment(payment_id):
+
+    db = get_db()
+    cursor = db.cursor()
+
+    try:
+
+        # ======================================
+        # 1. START TRANSACTION
+        # ======================================
+
+        db.begin()
+
+        # ======================================
+        # 2. LOCK PAYMENT RECORD
+        # ======================================
+
+        cursor.execute("""
+            SELECT *
+            FROM subscription_payments
+            WHERE id = %s
+            FOR UPDATE
+        """, (payment_id,))
+
+        payment = cursor.fetchone()
+
+        if not payment:
+            raise ValueError("Payment request not found.")
+
+        if payment["status"] != "Pending":
+            raise ValueError(
+                "This payment has already been processed."
+            )
+
+        # ======================================
+        # 3. VERIFY LABORATORY
+        # ======================================
+
+        cursor.execute("""
+            SELECT lab_id, status
+            FROM laboratories
+            WHERE lab_id = %s
+            FOR UPDATE
+        """, (payment["lab_id"],))
+
+        lab = cursor.fetchone()
+
+        if not lab:
+            raise ValueError("Laboratory not found.")
+
+        if lab["status"] != "Active":
+            raise ValueError("Laboratory is inactive.")
+
+        # ======================================
+        # 4. VERIFY SUBSCRIPTION PLAN
+        # ======================================
+
+        if not payment["plan_id"]:
+            raise ValueError(
+                "Payment does not have a valid subscription plan."
+            )
+
+        cursor.execute("""
+            SELECT
+                id,
+                plan_name,
+                monthly_price,
+                annual_price
+            FROM subscription_plans
+            WHERE id = %s
+              AND status = 'Active'
+            FOR UPDATE
+        """, (payment["plan_id"],))
+
+        plan = cursor.fetchone()
+
+        if not plan:
+            raise ValueError(
+                "Selected subscription plan is unavailable."
+            )
+
+        # ======================================
+        # 5. VALIDATE BILLING CYCLE
+        # ======================================
+
+        billing_cycle = payment["billing_cycle"]
+
+        if billing_cycle == "Monthly":
+
+            expected_amount = plan["monthly_price"]
+
+        elif billing_cycle == "Annual":
+
+            expected_amount = plan["annual_price"]
+
+        else:
+
+            raise ValueError("Invalid billing cycle.")
+
+        # ======================================
+        # 6. VALIDATE PAYMENT AMOUNT
+        # ======================================
+
+        expected_amount = Decimal(str(expected_amount))
+        paid_amount = Decimal(str(payment["amount"]))
+
+        if expected_amount != paid_amount:
+
+            raise ValueError(
+                "Payment amount does not match the current plan price."
+            )
+
+        if paid_amount <= Decimal("0.00"):
+
+            raise ValueError(
+                "Invalid payment amount."
+            )
+
+        # ======================================
+        # 7. CHECK EXISTING VALID SUBSCRIPTION
+        # ======================================
+
+        cursor.execute("""
+            SELECT id
+            FROM lab_subscriptions
+            WHERE lab_id = %s
+              AND status IN ('Trial', 'Active')
+              AND start_date <= CURDATE()
+              AND end_date >= CURDATE()
+            LIMIT 1
+            FOR UPDATE
+        """, (payment["lab_id"],))
+
+        existing_subscription = cursor.fetchone()
+
+        if existing_subscription:
+
+            raise ValueError(
+                "Laboratory already has a valid subscription. "
+                "Resolve the existing subscription before approval."
+            )
+
+        # ======================================
+        # 8. CALCULATE SUBSCRIPTION DATES
+        # ======================================
+
+        start_date = datetime.now(
+            ZoneInfo("Asia/Kolkata")
+        ).date()
+
+        end_date = calculate_subscription_end_date(
+            start_date,
+            billing_cycle
+        )
+
+        # ======================================
+        # 9. CREATE SUBSCRIPTION
+        # ======================================
+
+        cursor.execute("""
+            INSERT INTO lab_subscriptions (
+                lab_id,
+                plan_id,
+                start_date,
+                end_date,
+                status
+            )
+            VALUES (%s, %s, %s, %s, 'Active')
+        """, (
+            payment["lab_id"],
+            payment["plan_id"],
+            start_date,
+            end_date
+        ))
+
+        subscription_id = cursor.lastrowid
+
+        # ======================================
+        # 10. UPDATE PAYMENT STATUS
+        # ======================================
+
+        cursor.execute("""
+            UPDATE subscription_payments
+            SET
+                status = 'Successful',
+                subscription_id = %s,
+                payment_date = NOW(),
+                verified_by = %s,
+                verified_at = NOW(),
+                admin_remark = %s
+            WHERE id = %s
+              AND status = 'Pending'
+        """, (
+            subscription_id,
+            session["user_id"],
+            "Payment manually verified and approved.",
+            payment_id
+        ))
+
+        if cursor.rowcount != 1:
+
+            raise ValueError(
+                "Payment status changed. Approval cancelled."
+            )
+
+        # ======================================
+        # 11. COMMIT TRANSACTION
+        # ======================================
+
+        db.commit()
+
+        app.logger.info(
+            "PAYMENT APPROVED | Payment ID=%s | Lab=%s | Subscription ID=%s",
+            payment_id,
+            payment["lab_id"],
+            subscription_id
+        )
+
+        flash(
+            "Payment approved and subscription activated successfully.",
+            "success"
+        )
+
+    except ValueError as e:
+
+        db.rollback()
+
+        flash(str(e), "danger")
+
+    except Exception:
+
+        db.rollback()
+
+        app.logger.exception(
+            "PAYMENT APPROVAL FAILED | Payment ID=%s",
+            payment_id
+        )
+
+        flash(
+            "Unable to approve payment. Please check application logs.",
+            "danger"
+        )
+
+    finally:
+
+        cursor.close()
+        db.close()
+
+    return redirect(
+        url_for("super_admin_subscription_payments")
+    )
+@app.route(
+    "/super-admin/subscription-payments/<int:payment_id>/reject",
+    methods=["POST"]
+)
+@login_required
+@role_required("Developer")
+def reject_subscription_payment(payment_id):
+
+    remark = request.form.get(
+        "admin_remark", ""
+    ).strip()
+
+    # ======================================
+    # 1. VALIDATE REJECTION REASON
+    # ======================================
+
+    if len(remark) < 3:
+
+        flash(
+            "Please provide a valid rejection reason.",
+            "danger"
+        )
+
+        return redirect(
+            url_for("super_admin_subscription_payments")
+        )
+
+    if len(remark) > 1000:
+
+        flash(
+            "Rejection reason cannot exceed 1000 characters.",
+            "danger"
+        )
+
+        return redirect(
+            url_for("super_admin_subscription_payments")
+        )
+
+    db = get_db()
+    cursor = db.cursor()
+
+    try:
+
+        # ======================================
+        # 2. START TRANSACTION
+        # ======================================
+
+        db.begin()
+
+        # ======================================
+        # 3. LOCK PAYMENT RECORD
+        # ======================================
+
+        cursor.execute("""
+            SELECT id, status
+            FROM subscription_payments
+            WHERE id = %s
+            FOR UPDATE
+        """, (payment_id,))
+
+        payment = cursor.fetchone()
+
+        if not payment:
+
+            raise ValueError(
+                "Payment request not found."
+            )
+
+        if payment["status"] != "Pending":
+
+            raise ValueError(
+                "This payment has already been processed."
+            )
+
+        # ======================================
+        # 4. UPDATE PAYMENT STATUS
+        # ======================================
+
+        cursor.execute("""
+            UPDATE subscription_payments
+            SET
+                status = 'Rejected',
+                verified_by = %s,
+                verified_at = NOW(),
+                admin_remark = %s
+            WHERE id = %s
+              AND status = 'Pending'
+        """, (
+            session["user_id"],
+            remark,
+            payment_id
+        ))
+
+        if cursor.rowcount != 1:
+
+            raise ValueError(
+                "Payment status changed. Rejection cancelled."
+            )
+
+        # ======================================
+        # 5. COMMIT TRANSACTION
+        # ======================================
+
+        db.commit()
+
+        app.logger.info(
+            "PAYMENT REJECTED | Payment ID=%s | Admin ID=%s",
+            payment_id,
+            session["user_id"]
+        )
+
+        flash(
+            "Payment request rejected successfully.",
+            "success"
+        )
+
+    except ValueError as e:
+
+        db.rollback()
+
+        flash(str(e), "danger")
+
+    except Exception:
+
+        db.rollback()
+
+        app.logger.exception(
+            "PAYMENT REJECTION FAILED | Payment ID=%s",
+            payment_id
+        )
+
+        flash(
+            "Unable to reject payment. Please check application logs.",
+            "danger"
+        )
+
+    finally:
+
+        cursor.close()
+        db.close()
+
+    return redirect(
+        url_for("super_admin_subscription_payments")
+    )
+@app.route("/subscription-payment-status")
+@login_required
+def subscription_payment_status():
+
+    if session.get("role") == "Developer":
+        return redirect(url_for("super_admin_dashboard"))
+
+    lab_id = session.get("lab_id")
+
+    if not lab_id:
+        session.clear()
+        return redirect(url_for("login"))
+
+    db = get_db()
+    cursor = db.cursor()
+
+    try:
+        cursor.execute("""
+            SELECT
+                p.id,
+                p.lab_id,
+                p.plan_id,
+                sp.plan_name,
+                p.billing_cycle,
+                p.amount,
+                p.transaction_reference,
+                p.payment_method,
+                p.status,
+                p.created_at,
+                p.verified_at,
+                p.admin_remark,
+                p.subscription_id
+
+            FROM subscription_payments p
+
+            LEFT JOIN subscription_plans sp
+                ON sp.id = p.plan_id
+
+            WHERE p.lab_id = %s
+
+            ORDER BY p.id DESC
+
+            LIMIT 1
+        """, (lab_id,))
+
+        payment = cursor.fetchone()
+
+        if not payment:
+            return redirect(url_for("subscription_expired"))
+
+        # If approved, allow access to the dashboard.
+        if payment["status"] == "Successful":
+            return redirect(url_for("dashboard"))
+
+        return render_template(
+            "subscription_payment_status.html",
+            payment=payment,
+            lab_name=session.get("lab_name"),
+            lab_id=lab_id
+        )
+
+    except Exception:
+
+        app.logger.exception(
+            "Payment status page error | Lab=%s",
+            lab_id
+        )
+
+        return "Unable to load payment status.", 500
+
+    finally:
+        cursor.close()
+        db.close()
+@app.route(
+    "/super-admin/lab-registrations/<int:registration_id>/approve",
+    methods=["POST"]
+)
+@login_required
+@role_required("Developer")
+def approve_lab_registration(registration_id):
+
+    db = get_db()
+    cursor = db.cursor()
+
+    lock_acquired = False
+
+    try:
+
+        # ==========================================
+        # START TRANSACTION
+        # ==========================================
+
+        db.begin()
+
+        # ==========================================
+        # LOCK REGISTRATION
+        # ==========================================
+
+        cursor.execute("""
+            SELECT *
+            FROM lab_registration_requests
+            WHERE id = %s
+            FOR UPDATE
+        """, (registration_id,))
+
+        registration = cursor.fetchone()
+
+        if not registration:
+            db.rollback()
+            flash("Registration request not found.", "danger")
+            return redirect(
+                url_for("super_admin_lab_registrations")
+            )
+
+        if registration["status"] != "Pending":
+            db.rollback()
+            flash(
+                "Only pending registrations can be approved.",
+                "warning"
+            )
+            return redirect(
+                url_for("super_admin_lab_registrations")
+            )
+
+        transaction_reference = registration["transaction_reference"]
+
+        if not transaction_reference:
+            db.rollback()
+            flash("Payment reference is missing.", "danger")
+            return redirect(
+                url_for("super_admin_lab_registrations")
+            )
+
+        # ==========================================
+        # GLOBAL LAB ID ALLOCATION LOCK
+        # ==========================================
+
+        cursor.execute("""
+            SELECT GET_LOCK(
+                'diagnora_lab_id_allocation_lock',
+                10
+            ) AS lock_status
+        """)
+
+        lock_result = cursor.fetchone()
+
+        if not lock_result or lock_result["lock_status"] != 1:
+            db.rollback()
+            flash(
+                "Unable to allocate LAB ID. Please try again.",
+                "danger"
+            )
+            return redirect(
+                url_for("super_admin_lab_registrations")
+            )
+
+        lock_acquired = True
+
+        # ==========================================
+        # VERIFY PLAN
+        # ==========================================
+
+        cursor.execute("""
+            SELECT
+                id,
+                plan_name,
+                monthly_price,
+                annual_price,
+                status
+            FROM subscription_plans
+            WHERE id = %s
+            FOR UPDATE
+        """, (registration["plan_id"],))
+
+        plan = cursor.fetchone()
+
+        if not plan or plan["status"] != "Active":
+            raise ValueError(
+                "Selected subscription plan is no longer active."
+            )
+
+        if registration["billing_cycle"] not in (
+            "Monthly",
+            "Annual"
+        ):
+            raise ValueError("Invalid billing cycle.")
+
+        expected_amount = (
+            plan["monthly_price"]
+            if registration["billing_cycle"] == "Monthly"
+            else plan["annual_price"]
+        )
+
+        registered_amount = Decimal(str(registration["amount"]))
+        expected_amount = Decimal(str(expected_amount))
+
+        if registered_amount <= 0 or registered_amount != expected_amount:
+            raise ValueError(
+                "Registration amount does not match the current plan price."
+            )
+
+        # ==========================================
+        # CHECK USERNAME
+        # ==========================================
+
+        cursor.execute("""
+            SELECT id
+            FROM laboratories
+            WHERE username = %s
+            LIMIT 1
+        """, (registration["username"],))
+
+        if cursor.fetchone():
+            raise ValueError(
+                "This username is already used by another laboratory."
+            )
+
+        cursor.execute("""
+            SELECT id
+            FROM users
+            WHERE username = %s
+            LIMIT 1
+        """, (registration["username"],))
+
+        if cursor.fetchone():
+            raise ValueError(
+                "This username is already assigned to a user."
+            )
+
+        # ==========================================
+        # CHECK PAYMENT REFERENCE
+        # ==========================================
+
+        cursor.execute("""
+            SELECT id
+            FROM subscription_payments
+            WHERE transaction_reference = %s
+            LIMIT 1
+        """, (transaction_reference,))
+
+        if cursor.fetchone():
+            raise ValueError(
+                "This transaction reference has already been used."
+            )
+
+        cursor.execute("""
+            SELECT id
+            FROM lab_registration_requests
+            WHERE transaction_reference = %s
+              AND id != %s
+            LIMIT 1
+        """, (
+            transaction_reference,
+            registration_id
+        ))
+
+        if cursor.fetchone():
+            raise ValueError(
+                "This transaction reference belongs to another registration."
+            )
+
+        # ==========================================
+        # IMPORTANT PAYMENT VERIFICATION
+        # ==========================================
+
+        # Verify the actual credit in your bank/UPI account
+        # BEFORE clicking Approve.
+        #
+        # A UTR entered by the applicant is not proof
+        # that payment was received.
+
+        # ==========================================
+        # GENERATE LAB ID
+        # ==========================================
+
+        lab_id = allocate_new_lab_id(cursor)
+
+        # ==========================================
+        # CREATE LABORATORY
+        # ==========================================
+
+        cursor.execute("""
+            INSERT INTO laboratories (
+                lab_id,
+                lab_name,
+                owner_name,
+                mobile,
+                email,
+                address,
+                username,
+                password,
+                status,
+                role
+            )
+            VALUES (
+                %s, %s, %s, %s, %s,
+                %s, %s, %s, 'Active', 'Admin'
+            )
+        """, (
+            lab_id,
+            registration["lab_name"],
+            registration["owner_name"],
+            registration["mobile"],
+            registration["email"],
+            registration["address"],
+            registration["username"],
+            registration["password"]
+        ))
+
+        # ==========================================
+        # CREATE ADMIN USER
+        # ==========================================
+
+        cursor.execute("""
+            INSERT INTO users (
+                lab_id,
+                username,
+                email,
+                mobile,
+                password,
+                role,
+                status
+            )
+            VALUES (
+                %s, %s, %s, %s, %s,
+                'Admin', 'Active'
+            )
+        """, (
+            lab_id,
+            registration["username"],
+            registration["email"],
+            registration["mobile"],
+            registration["password"]
+        ))
+
+        # ==========================================
+        # CREATE LAB SETTINGS
+        # ==========================================
+
+        cursor.execute("""
+            INSERT INTO lab_settings (
+                lab_id,
+                lab_name,
+                owner_name,
+                address,
+                mobile,
+                email,
+                receipt_prefix,
+                patient_prefix
+            )
+            VALUES (
+                %s, %s, %s, %s,
+                %s, %s, 'RCPT', 'PAT'
+            )
+        """, (
+            lab_id,
+            registration["lab_name"],
+            registration["owner_name"],
+            registration["address"],
+            registration["mobile"],
+            registration["email"]
+        ))
+
+        # ==========================================
+        # CREATE ACTIVE SUBSCRIPTION
+        # ==========================================
+
+        start_date = datetime.now(
+            ZoneInfo("Asia/Kolkata")
+        ).date()
+
+        end_date = calculate_registration_end_date(
+            start_date,
+            registration["billing_cycle"]
+        )
+
+        cursor.execute("""
+            INSERT INTO lab_subscriptions (
+                lab_id,
+                plan_id,
+                start_date,
+                end_date,
+                status
+            )
+            VALUES (%s, %s, %s, %s, 'Active')
+        """, (
+            lab_id,
+            registration["plan_id"],
+            start_date,
+            end_date
+        ))
+
+        subscription_id = cursor.lastrowid
+
+        # ==========================================
+        # RECORD SUCCESSFUL PAYMENT
+        # ==========================================
+
+        verified_at = datetime.now(
+            ZoneInfo("Asia/Kolkata")
+        ).replace(tzinfo=None)
+
+        cursor.execute("""
+            INSERT INTO subscription_payments (
+                lab_id,
+                plan_id,
+                billing_cycle,
+                subscription_id,
+                amount,
+                payment_method,
+                transaction_reference,
+                status,
+                payment_date,
+                verified_by,
+                verified_at,
+                admin_remark
+            )
+            VALUES (
+                %s, %s, %s, %s, %s,
+                'UPI', %s, 'Successful',
+                %s, %s, %s, %s
+            )
+        """, (
+            lab_id,
+            registration["plan_id"],
+            registration["billing_cycle"],
+            subscription_id,
+            registered_amount,
+            transaction_reference,
+            verified_at,
+            session["user_id"],
+            verified_at,
+            "New laboratory registration payment verified and approved."
+        ))
+
+        # ==========================================
+        # UPDATE REGISTRATION
+        # ==========================================
+
+        cursor.execute("""
+            UPDATE lab_registration_requests
+            SET
+                status = 'Approved',
+                lab_id = %s,
+                verified_by = %s,
+                verified_at = %s,
+                admin_remark = %s
+            WHERE id = %s
+              AND status = 'Pending'
+        """, (
+            lab_id,
+            session["user_id"],
+            verified_at,
+            "Registration approved.",
+            registration_id
+        ))
+
+        if cursor.rowcount != 1:
+            raise ValueError(
+                "Registration status changed. Approval cancelled."
+            )
+
+        # ==========================================
+        # COMMIT EVERYTHING
+        # ==========================================
+
+        db.commit()
+
+        app.logger.info(
+            "NEW LAB APPROVED | Registration=%s | LAB=%s | Subscription=%s",
+            registration_id,
+            lab_id,
+            subscription_id
+        )
+
+        flash(
+            f"Laboratory approved successfully! LAB ID: {lab_id}",
+            "success"
+        )
+
+        return redirect(
+            url_for("super_admin_lab_registrations")
+        )
+
+    except Exception as e:
+
+        db.rollback()
+
+        app.logger.exception(
+            "LAB REGISTRATION APPROVAL ERROR"
+        )
+
+        flash(
+            str(e) if isinstance(e, ValueError)
+            else "Unable to approve registration. Please check server logs.",
+            "danger"
+        )
+
+        return redirect(
+            url_for("super_admin_lab_registrations")
+        )
+
+    finally:
+
+        if lock_acquired:
+            try:
+                cursor.execute("""
+                    SELECT RELEASE_LOCK(
+                        'diagnora_lab_id_allocation_lock'
+                    )
+                """)
+            except Exception:
+                app.logger.exception("LAB ID LOCK RELEASE ERROR")
+
+        cursor.close()
+        db.close()
+@app.route(
+    "/super-admin/lab-registrations/<int:registration_id>/reject",
+    methods=["POST"]
+)
+@login_required
+@role_required("Developer")
+def reject_lab_registration(registration_id):
+
+    admin_remark = request.form.get(
+        "admin_remark", ""
+    ).strip()
+
+    if len(admin_remark) < 3:
+        flash(
+            "Please enter a valid rejection reason.",
+            "danger"
+        )
+        return redirect(
+            url_for("super_admin_lab_registrations")
+        )
+
+    db = get_db()
+    cursor = db.cursor()
+
+    try:
+
+        db.begin()
+
+        cursor.execute("""
+            SELECT id, status
+            FROM lab_registration_requests
+            WHERE id = %s
+            FOR UPDATE
+        """, (registration_id,))
+
+        registration = cursor.fetchone()
+
+        if not registration:
+            db.rollback()
+            flash("Registration not found.", "danger")
+
+        elif registration["status"] != "Pending":
+            db.rollback()
+            flash(
+                "Only pending registrations can be rejected.",
+                "warning"
+            )
+
+        else:
+
+            verified_at = datetime.now(
+                ZoneInfo("Asia/Kolkata")
+            ).replace(tzinfo=None)
+
+            cursor.execute("""
+                UPDATE lab_registration_requests
+                SET
+                    status = 'Rejected',
+                    verified_by = %s,
+                    verified_at = %s,
+                    admin_remark = %s
+                WHERE id = %s
+                  AND status = 'Pending'
+            """, (
+                session["user_id"],
+                verified_at,
+                admin_remark,
+                registration_id
+            ))
+
+            if cursor.rowcount != 1:
+                raise ValueError(
+                    "Registration status changed. Rejection cancelled."
+                )
+
+            db.commit()
+
+            flash(
+                "Laboratory registration rejected successfully.",
+                "success"
+            )
+
+    except Exception:
+
+        db.rollback()
+
+        app.logger.exception(
+            "LAB REGISTRATION REJECTION ERROR"
+        )
+
+        flash(
+            "Unable to reject registration.",
+            "danger"
+        )
+
+    finally:
+        cursor.close()
+        db.close()
+
+    return redirect(
+        url_for("super_admin_lab_registrations")
+    )
 if __name__ == "__main__":
     # Debug mode must never be enabled by default. Use a local-only
     # development override when needed; production should run via Gunicorn.

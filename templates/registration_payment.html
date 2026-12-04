@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Registration Payment | Diagnora</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 20px;
+            font-family: Arial, sans-serif;
+            background: #f3f7fc;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        .payment-card {
+            background: white;
+            width: 100%;
+            max-width: 480px;
+            padding: 30px;
+            border-radius: 16px;
+            box-shadow: 0 8px 30px rgba(0, 0, 0, .08);
+        }
+
+        h2 {
+            color: #18366b;
+            margin-top: 0;
+        }
+
+        h3 {
+            color: #18366b;
+        }
+
+        .amount {
+            font-size: 32px;
+            font-weight: bold;
+            color: #18366b;
+            margin: 10px 0 20px;
+        }
+
+        .upi-box {
+            background: #f0f6ff;
+            padding: 18px;
+            border-radius: 10px;
+            margin: 20px 0;
+        }
+
+        .upi-id {
+            font-size: 17px;
+            font-weight: 600;
+            color: #18366b;
+            word-break: break-all;
+        }
+
+        .qr-box {
+            background: #ffffff;
+            border: 1px solid #e5eaf2;
+            border-radius: 12px;
+            padding: 22px 15px;
+            margin: 20px 0;
+            text-align: center;
+        }
+
+        #upi-qr {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin: 20px auto;
+            min-height: 220px;
+        }
+
+        #upi-qr img,
+        #upi-qr canvas {
+            max-width: 100%;
+            height: auto;
+        }
+
+        .qr-instruction {
+            font-size: 13px;
+            color: #64748b;
+            line-height: 1.6;
+        }
+
+        input {
+            width: 100%;
+            padding: 13px;
+            margin-top: 8px;
+            border: 1px solid #ccd5e3;
+            border-radius: 8px;
+            font-size: 15px;
+        }
+
+        input:focus {
+            outline: none;
+            border-color: #18366b;
+        }
+
+        button,
+        .pay-button {
+            display: block;
+            width: 100%;
+            padding: 14px;
+            border: none;
+            border-radius: 8px;
+            background: #18366b;
+            color: white;
+            font-size: 15px;
+            cursor: pointer;
+            text-align: center;
+            text-decoration: none;
+            margin-top: 15px;
+        }
+
+        button:hover,
+        .pay-button:hover {
+            opacity: .9;
+        }
+
+        .copy-button {
+            background: #e8effb;
+            color: #18366b;
+        }
+
+        .note {
+            font-size: 13px;
+            color: #65758b;
+            line-height: 1.6;
+        }
+
+        .divider {
+            border: none;
+            border-top: 1px solid #e5eaf2;
+            margin: 25px 0;
+        }
+
+        .submit-button {
+            background: #18366b;
+        }
+
+        .error-message {
+            color: #dc2626;
+            font-size: 13px;
+        }
+
+        @media (max-width: 500px) {
+            .payment-card {
+                padding: 22px;
+            }
+
+            .amount {
+                font-size: 28px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="payment-card">
+
+    <h2>Complete Your Registration</h2>
+
+    <!-- REGISTRATION DETAILS -->
+
+    <p>
+        Laboratory:
+        <strong>{{ registration.lab_name }}</strong>
+    </p>
+
+    <p>
+        Plan:
+        <strong>{{ registration.plan_name }}</strong>
+    </p>
+
+    <p>
+        Billing:
+        <strong>{{ registration.billing_cycle }}</strong>
+    </p>
+
+    <p>Amount to pay:</p>
+
+    <div class="amount">
+        ₹{{ "%.2f"|format(registration.amount) }}
+    </div>
+
+
+    <!-- UPI DETAILS -->
+
+    <div class="upi-box">
+
+        <p><strong>Diagnora UPI ID</strong></p>
+
+        <p id="upi_id" class="upi-id">{{ upi_id }}</p>
+
+        <button
+            type="button"
+            class="copy-button"
+            onclick="copyUPI()">
+
+            Copy UPI ID
+
+        </button>
+
+    </div>
+
+
+    <!-- QR CODE -->
+
+    <div class="qr-box">
+
+        <h3>Scan & Pay</h3>
+
+        <div
+            id="upi-qr"
+            data-upi-link="{{ upi_link | e }}">
+        </div>
+
+        <p class="qr-instruction">
+            Open Google Pay, PhonePe, Paytm or another UPI application
+            and scan this QR code to make your payment.
+        </p>
+
+        <p id="qr-error" class="error-message" style="display:none;">
+            QR code could not load. Please use the UPI ID above.
+        </p>
+
+    </div>
+
+
+    <!-- PAY NOW BUTTON -->
+
+    <a href="{{ upi_link }}" class="pay-button">
+        Pay Now using UPI
+    </a>
+
+
+    <p class="note">
+        Complete payment using your UPI application.
+        After payment, enter the UTR / transaction reference below.
+        Your registration will remain pending until payment is verified.
+    </p>
+
+
+    <hr class="divider">
+
+
+    <!-- TRANSACTION REFERENCE -->
+
+    <form
+        method="POST"
+        action="{{ url_for(
+            'submit_registration_payment',
+            registration_id=registration.id
+        ) }}">
+
+        <label for="transaction_reference">
+            <strong>UTR / Transaction Reference</strong>
+        </label>
+
+        <input
+            id="transaction_reference"
+            type="text"
+            name="transaction_reference"
+            minlength="6"
+            maxlength="150"
+            placeholder="Enter your UPI transaction reference"
+            autocomplete="off"
+            required
+        >
+
+        <button
+            type="submit"
+            class="submit-button">
+
+            Submit Payment Details
+
+        </button>
+
+    </form>
+
+
+    <p class="note">
+        Enter the actual transaction reference generated by your
+        UPI application. Do not enter a random number.
+    </p>
+
+</div>
+
+
+<!-- QR CODE LIBRARY -->
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+
+<script>
+
+// =====================================
+// COPY UPI ID
+// =====================================
+
+function copyUPI() {
+
+    const upiElement = document.getElementById("upi_id");
+
+    const upi = upiElement.innerText;
+
+    if (navigator.clipboard && window.isSecureContext) {
+
+        navigator.clipboard.writeText(upi)
+            .then(function () {
+                alert("UPI ID copied successfully.");
+            })
+            .catch(function () {
+                alert("Could not copy. Please copy manually.");
+            });
+
+    } else {
+
+        const tempInput = document.createElement("textarea");
+
+        tempInput.value = upi;
+
+        document.body.appendChild(tempInput);
+
+        tempInput.select();
+
+        document.execCommand("copy");
+
+        document.body.removeChild(tempInput);
+
+        alert("UPI ID copied successfully.");
+
+    }
+
+}
+
+
+// =====================================
+// GENERATE DYNAMIC UPI QR CODE
+// =====================================
+
+document.addEventListener("DOMContentLoaded", function () {
+
+    const qrContainer = document.getElementById("upi-qr");
+
+    const qrError = document.getElementById("qr-error");
+
+    // Read the UPI payment link from HTML data attribute.
+    // This avoids Jinja syntax inside JavaScript.
+
+    const upiLink = qrContainer.dataset.upiLink;
+
+    if (typeof QRCode === "undefined") {
+
+        qrError.style.display = "block";
+
+        return;
+
+    }
+
+    if (!upiLink) {
+
+        qrError.style.display = "block";
+
+        return;
+
+    }
+
+    try {
+
+        new QRCode(qrContainer, {
+
+            text: upiLink,
+
+            width: 220,
+
+            height: 220,
+
+            colorDark: "#18366b",
+
+            colorLight: "#ffffff",
+
+            correctLevel: QRCode.CorrectLevel.M
+
+        });
+
+    } catch (error) {
+
+        console.error("QR generation error:", error);
+
+        qrError.style.display = "block";
+
+    }
+
+});
+
+</script>
+
+</body>
+</html>

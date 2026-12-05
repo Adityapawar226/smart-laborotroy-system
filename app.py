@@ -9807,17 +9807,14 @@ def subscription_expired():
         )
 
         return render_template(
-            "subscription_expired.html",
-
-            lab_name=lab["lab_name"],
-            lab_id=lab["lab_id"],
-
-            subscription_end_date=subscription_end_date,
-
-            plans=plans,
-
-            latest_payment=latest_payment
-        )
+    "subscription_expired.html",
+    lab_name=lab["lab_name"],
+    lab_id=lab["lab_id"],
+    subscription_end_date=subscription_end_date,
+    plans=plans,
+    latest_payment=latest_payment,
+    upi_id=os.getenv("DIAGNORA_UPI_ID", "").strip()
+)
 
     except ValueError as e:
 
